@@ -167,6 +167,15 @@ data class AiRuleAssistantRoute(
 ) : AppRoute
 
 @Serializable
+data class SnapshotNodePickerRoute(
+    val snapshotId: Long,
+    /** Picks already chosen for the AI assistant; shown as selected so the user can toggle. */
+    val initialPickedNodeIds: List<Int> = emptyList(),
+    /** Snapshot ids picked earlier (each may contain several nodes). */
+    val existingSnapshotIds: List<Long> = emptyList(),
+) : AppRoute
+
+@Serializable
 data class ImagePreviewItem(
     val uri: String,
     val title: String? = null,

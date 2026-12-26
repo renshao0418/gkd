@@ -6,6 +6,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import li.gkd.app.ai.AiRuleClient
@@ -19,9 +20,13 @@ import li.gkd.app.ai.loadAiScreenshotFile
 import li.gkd.app.ai.pickAiScreenshot
 import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.model.ComplexSnapshot
+import li.gkd.app.model.NodeInfo
 import li.gkd.app.resources.*
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.snapshot.SnapshotNodeTree
 import li.gkd.app.snapshot.SnapshotStore
+import li.gkd.app.ui.navigation.SnapshotNodePickerRoute
+import li.gkd.app.ui.navigation.SnapshotPreviewRoute
 import li.gkd.app.subscription.RawSubscription
 import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.time.format
@@ -105,6 +110,30 @@ class AiRuleAssistantViewModel(
     val selectedSnapshot: StateFlow<Snapshot?>
         field = MutableStateFlow(null)
 
+    /** Every snapshot the user picked nodes from; `selectedSnapshot` is the latest one. */
+    val pickedSnapshots: StateFlow<List<Snapshot>>
+        field = MutableStateFlow(emptyList())
+
+    /** Nodes the user explicitly picked in the snapshot node picker (id -> node). */
+    val pickedNodes: StateFlow<Map<Int, NodeInfo>>
+        field = MutableStateFlow(emptyMap())
+
+    private var snapshotCache: Pair<Long, ComplexSnapshot>? = null
+    private var snapshotComplexJob: Job? = null
+
+    private suspend fun loadSnapshotRecord(id: Long): Snapshot? =
+        withContext(Dispatchers.IO) {
+            SnapshotStore.observeSnapshots().first().find { it.id == id }
+        }
+
+    private suspend fun decodeSnapshot(id: Long): ComplexSnapshot? =
+        withContext(Dispatchers.IO) {
+            val file = SnapshotStore.snapshotFile(id)
+            if (!file.isFile) return@withContext null
+            runCatching { JsonUtils.keepingNulls.decodeFromString<ComplexSnapshot>(file.readText()) }
+                .getOrNull()
+        }
+
     val currentRuleText: StateFlow<String?>
         field = MutableStateFlow(route.currentRuleText)
 
@@ -123,9 +152,22 @@ class AiRuleAssistantViewModel(
     val selectedExistingRule: StateFlow<AiExistingRule?>
         field = MutableStateFlow(null)
 
+    init {
+        scope.launch {
+            SnapshotNodePicking.pendingResult.collect { result ->
+                if (result != null) {
+                    SnapshotNodePicking.consume()
+                    applyPickedNodes(result)
+                }
+            }
+        }
+    }
+
     private var snapshotListJob: Job? = null
     private var snapshotLoadJob: Job? = null
     private var existingRulesJob: Job? = null
+
+
 
     fun setBaseUrl(value: String) {
         configForm.value = configForm.value.copy(baseUrl = value)
@@ -257,8 +299,92 @@ class AiRuleAssistantViewModel(
                 snapshotText.value = nodeText
                 screenshot.value = image
                 selectedSnapshot.value = snapshot
+                snapshotCache = snapshot.id to complex
+                pickedSnapshots.value =
+                    (pickedSnapshots.value.filterNot { it.id == snapshot.id } + snapshot)
+                pickedNodes.value = emptyMap()
                 if (
                     snapshot.appId.isNotBlank() &&
+                        selectedExistingRule.value == null &&
+                        route.groupKey == null
+                ) {
+                    appId.value = snapshot.appId
+                }
+                generation.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorMessage.value =
+                    getString(Res.string.ai_snapshot_read_failed) +
+                        ": " +
+                        (e.message?.take(300) ?: e::class.simpleName.orEmpty())
+            } finally {
+                snapshotLoading.value = false
+            }
+        }
+    }
+
+    /**
+     * Opens the snapshot node preview so the user can tap a view in the screenshot and pick it
+     * for the AI rule request.
+     */
+    fun openNodePicker(snapshot: Snapshot) {
+        val mainVm = MainViewModel.requireCurrent()
+        val existingIds = pickedSnapshots.value.map { it.id }
+        val existingNodeIds = pickedNodes.value.keys.toList()
+        SnapshotNodePicking.clear()
+        closeSnapshotSheet()
+        mainVm.navigator.navigate(
+            SnapshotNodePickerRoute(
+                snapshotId = snapshot.id,
+                existingSnapshotIds = existingIds,
+                // 同一个快照时回显上次已选；不同快照则从头挑选
+                initialPickedNodeIds =
+                    if (snapshot.id == selectedSnapshot.value?.id) existingNodeIds else emptyList(),
+            ),
+        )
+    }
+
+    /**
+     * Returns from the node picker with the nodes the user selected in the preview, and fills
+     * the AI form with them.
+     */
+    fun applyPickedNodes(result: SnapshotNodePickResult) {
+        snapshotComplexJob?.cancel()
+        snapshotComplexJob = scope.launch {
+            snapshotLoading.value = true
+            errorMessage.value = null
+            try {
+                val snapshotId = result.snapshotId
+                val snapshot = loadSnapshotRecord(snapshotId)
+                val complex = decodeSnapshot(snapshotId)
+                if (complex == null || complex.nodes.isEmpty()) {
+                    errorMessage.value = getString(Res.string.ai_snapshot_empty)
+                    return@launch
+                }
+                val tree = withContext(Dispatchers.Default) { SnapshotNodeTree(complex) }
+                snapshotCache = snapshotId to complex
+                val picked = result.pickedNodeIds.filter { it in tree.nodes }.toSet()
+                snapshotText.value =
+                    withContext(Dispatchers.Default) {
+                        AiSnapshotText.build(complex, includeOnlyIds = picked)
+                    }
+                pickedNodes.value =
+                    if (picked.isEmpty()) emptyMap() else tree.nodes.filterKeys { it in picked }
+                if (snapshot != null) {
+                    selectedSnapshot.value = snapshot
+                    pickedSnapshots.value =
+                        (pickedSnapshots.value.filterNot { it.id == snapshot.id } + snapshot)
+                    val screenshotFile = SnapshotStore.screenshotFile(snapshot.id)
+                    screenshot.value =
+                        loadAiScreenshotFile(
+                            path = screenshotFile.absolutePath,
+                            fileName = "snapshot-${snapshot.id.format("MMdd-HHmmss")}.webp",
+                        )
+                }
+                if (
+                    snapshot != null &&
+                        snapshot.appId.isNotBlank() &&
                         selectedExistingRule.value == null &&
                         route.groupKey == null
                 ) {

@@ -15,20 +15,35 @@ object AiSnapshotText {
     private const val MAX_VALUE_LENGTH = 80
     private const val MAX_INDENT_DEPTH = 12
 
-    fun build(snapshot: ComplexSnapshot, maxChars: Int = MAX_CHARS): String {
+    fun build(
+        snapshot: ComplexSnapshot,
+        maxChars: Int = MAX_CHARS,
+        includeOnlyIds: Set<Int>? = null,
+    ): String {
         val nodes = snapshot.nodes
         if (nodes.isEmpty()) return ""
         val byId = nodes.associateBy { it.id }
         val children = nodes.groupBy { it.pid }
 
         val keep = HashSet<Int>()
-        for (node in nodes) {
-            if (!node.isInteresting()) continue
-            var current: NodeInfo? = node
-            var guard = 0
-            while (current != null && guard++ <= nodes.size) {
-                if (!keep.add(current.id)) break
-                current = byId[current.pid] ?: break
+        if (includeOnlyIds != null) {
+            for (id in includeOnlyIds) {
+                var current: NodeInfo? = byId[id]
+                var guard = 0
+                while (current != null && guard++ <= nodes.size) {
+                    if (!keep.add(current.id)) break
+                    current = byId[current.pid] ?: break
+                }
+            }
+        } else {
+            for (node in nodes) {
+                if (!node.isInteresting()) continue
+                var current: NodeInfo? = node
+                var guard = 0
+                while (current != null && guard++ <= nodes.size) {
+                    if (!keep.add(current.id)) break
+                    current = byId[current.pid] ?: break
+                }
             }
         }
         if (keep.isEmpty()) return ""

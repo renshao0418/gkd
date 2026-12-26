@@ -1292,4 +1292,13 @@
     <string name="ai_existing_rule_rule_count">%1$s 条规则</string>
     <string name="ai_existing_rule_missing">该规则已不存在，请重新选择</string>
     <string name="ai_existing_rule_load_failed">读取已有规则失败</string>
+    <string name="ai_pick_view_title">在快照中挑选 View</string>
+    <string name="ai_pick_view_selected_count">已选 %1$s 个</string>
+    <string name="ai_pick_view_done">使用所选 View</string>
+    <string name="ai_pick_view_add">加入已选</string>
+    <string name="ai_pick_view_remove">移出已选</string>
+    <string name="ai_pick_view_empty">先在快照图片上点选或从节点树挑选 View</string>
+    <string name="ai_snapshot_pick_view">在快照预览中挑选 View</string>
+    <string name="ai_snapshot_picked_views">已选 %1$s 个 View：%2$s</string>
+    <string name="ai_snapshot_pick_view_hint">在快照预览图上点击目标 View，或在节点树中长按加入已选，再交给 AI 写规则</string>
 </resources>

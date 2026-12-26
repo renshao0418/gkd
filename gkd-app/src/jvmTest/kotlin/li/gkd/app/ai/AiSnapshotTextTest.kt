@@ -56,6 +56,34 @@ class AiSnapshotTextTest {
     }
 
     @Test
+    fun includeOnlyIdsKeepsPickedNodesAndTheirAncestors() {
+        val snapshot =
+            snapshot(
+                node(1, 0),
+                node(2, 1),
+                node(3, 2, vid = "skip_btn", text = "跳过 3s"),
+                node(4, 2, text = "广告"),
+                node(5, 0, vid = "unrelated", text = "无关按钮", clickable = true),
+            )
+        val text = AiSnapshotText.build(snapshot, includeOnlyIds = setOf(3))
+        assertTrue(text.contains("#3 parent=2"))
+        assertTrue(text.contains("#2 parent=1"))
+        assertTrue(text.contains("#1 parent=0"))
+        assertFalse(text.contains("#4 "))
+        assertFalse(text.contains("#5 "))
+        assertFalse(text.contains("无关按钮"))
+        // 未指定 id 时按“含有效字段的节点”筛选，与指定 id 的结果不同
+        assertTrue(AiSnapshotText.build(snapshot).contains("#4 "))
+        assertEquals("", AiSnapshotText.build(snapshot, includeOnlyIds = setOf(999)))
+    }
+
+    @Test
+    fun includeOnlyIdsEmptySetReturnsEmpty() {
+        val snapshot = snapshot(node(1, 0), node(2, 1, text = "按钮"))
+        assertEquals("", AiSnapshotText.build(snapshot, includeOnlyIds = emptySet()))
+    }
+
+    @Test
     fun returnsEmptyWhenSnapshotHasNoNodes() {
         assertEquals("", AiSnapshotText.build(snapshot()))
         assertEquals("", AiSnapshotText.build(snapshot(node(1, 0))))

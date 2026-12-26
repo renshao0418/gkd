@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.AutoMode
 import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DarkMode
@@ -401,4 +402,7 @@ object GkIcons {
 
     val Check
         get() = Icons.Outlined.Check
+
+    val TouchApp
+        get() = Icons.Outlined.TouchApp
 }

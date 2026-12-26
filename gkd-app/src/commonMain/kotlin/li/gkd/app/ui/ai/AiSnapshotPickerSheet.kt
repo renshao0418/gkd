@@ -27,6 +27,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -70,6 +71,7 @@ internal fun AiSnapshotPickerSheet(
     onRefresh: () -> Unit,
     onSelect: (Snapshot) -> Unit,
     onDismiss: () -> Unit,
+    onPickView: (Snapshot) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val groups =
@@ -167,6 +169,7 @@ internal fun AiSnapshotPickerSheet(
                                 snapshot = snapshot,
                                 appName = appNames[snapshot.appId] ?: snapshot.appId,
                                 onClick = { onSelect(snapshot) },
+                                onPickView = { onPickView(snapshot) },
                             )
                         }
                     }
@@ -182,6 +185,7 @@ private fun AiSnapshotPickerCard(
     snapshot: Snapshot,
     appName: String,
     onClick: () -> Unit,
+    onPickView: () -> Unit,
 ) {
     val context = LocalPlatformContext.current
     val imageLoader = appImageLoader()
@@ -203,75 +207,105 @@ private fun AiSnapshotPickerCard(
         remember(snapshot.appId, snapshot.activityId) {
             getShowActivityId(snapshot.appId, snapshot.activityId)?.takeIf(String::isNotBlank)
         }
-    Card(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(cardShape)
-                .clickable(
-                    onClickLabel = stringResource(Res.string.ai_snapshot_sheet_title),
-                    onClick = onClick,
-                ),
-        shape = cardShape,
-        colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainer),
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-    ) {
-        Box(
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Card(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .aspectRatio(4f / 3f)
-                    .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
-                    .background(colorScheme.surfaceVariant),
+                    .clip(cardShape)
+                    .clickable(
+                        onClickLabel = stringResource(Res.string.ai_snapshot_sheet_title),
+                        onClick = onClick,
+                    ),
+            shape = cardShape,
+            colors = CardDefaults.cardColors(containerColor = colorScheme.surfaceContainer),
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
         ) {
-            AsyncImage(
-                imageLoader = imageLoader,
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-                onSuccess = { imageFailed = false },
-                onError = { imageFailed = true },
-            )
-            if (imageFailed) {
-                Text(
-                    text = stringResource(Res.string.snapshot_screenshot_unavailable),
-                    modifier = Modifier.align(Alignment.Center),
-                    style = MaterialTheme.typography.bodySmall,
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(4f / 3f)
+                        .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                        .background(colorScheme.surfaceVariant),
+            ) {
+                AsyncImage(
+                    imageLoader = imageLoader,
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                    onSuccess = { imageFailed = false },
+                    onError = { imageFailed = true },
+                )
+                if (imageFailed) {
+                    Text(
+                        text = stringResource(Res.string.snapshot_screenshot_unavailable),
+                        modifier = Modifier.align(Alignment.Center),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GkAppNameText(
+                    appId = snapshot.appId,
+                    fallbackName = appName,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                GkFixedTimeText(
+                    text = snapshot.id.format("HH:mm:ss"),
+                    style = MaterialTheme.typography.labelSmall,
                     color = colorScheme.onSurfaceVariant,
                 )
             }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            GkAppNameText(
-                appId = snapshot.appId,
-                fallbackName = appName,
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            GkFixedTimeText(
-                text = snapshot.id.format("HH:mm:ss"),
+            Text(
+                text = activityLabel ?: stringResource(Res.string.value_null),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 28.dp)
+                        .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp),
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
                 style = MaterialTheme.typography.labelSmall,
-                color = colorScheme.onSurfaceVariant,
+                color =
+                    if (activityLabel == null) colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    else colorScheme.onSurface,
             )
         }
-        Text(
-            text = activityLabel ?: stringResource(Res.string.value_null),
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 28.dp)
-                    .padding(start = 10.dp, end = 10.dp, top = 2.dp, bottom = 8.dp),
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis,
-            style = MaterialTheme.typography.labelSmall,
-            color =
-                if (activityLabel == null) colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                else colorScheme.onSurface,
-        )
+        // 快捷入口：直接从快照进入节点挑选页；叠在卡片之上以免遮挡整卡点击
+        Surface(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp),
+            shape = RoundedCornerShape(8.dp),
+            color = colorScheme.surface.copy(alpha = .82f),
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .clickable(onClick = onPickView)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    GkIcons.FrameInspect,
+                    contentDescription = null,
+                    tint = colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(Res.string.ai_snapshot_pick_view),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }

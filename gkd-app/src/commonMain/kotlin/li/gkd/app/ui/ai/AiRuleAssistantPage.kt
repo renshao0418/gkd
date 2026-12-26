@@ -94,6 +94,7 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
     val snapshotsError by vm.snapshotsError.collectAsStateWithLifecycle()
     val snapshotLoading by vm.snapshotLoading.collectAsStateWithLifecycle()
     val selectedSnapshot by vm.selectedSnapshot.collectAsStateWithLifecycle()
+    val pickedNodes by vm.pickedNodes.collectAsStateWithLifecycle()
     val currentRuleText by vm.currentRuleText.collectAsStateWithLifecycle()
     val existingRuleSheetVisible by vm.existingRuleSheetVisible.collectAsStateWithLifecycle()
     val existingRules by vm.existingRules.collectAsStateWithLifecycle()
@@ -420,6 +421,55 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                         )
                     }
                 }
+                if (selectedSnapshot != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = {
+                            selectedSnapshot?.let(vm::openNodePicker)
+                        },
+                        enabled = !loading && !snapshotLoading,
+                    ) {
+                        Icon(
+                            GkIcons.FrameInspect,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(Res.string.ai_snapshot_pick_view))
+                    }
+                    val pickedList = pickedNodes.values.toList()
+                    if (pickedList.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text =
+                                stringResource(
+                                    Res.string.ai_snapshot_picked_views,
+                                    pickedList.size.toString(),
+                                    pickedList.joinToString("  ") { node ->
+                                        buildString {
+                                            append('#').append(node.id)
+                                            node.attr.vid?.takeIf { it.isNotBlank() }?.let {
+                                                append(' ').append(it)
+                                            }
+                                            node.attr.text?.takeIf { it.isNotBlank() }?.let {
+                                                append(' ').append(it)
+                                            }
+                                            if (
+                                                node.attr.text.isNullOrBlank() &&
+                                                    !node.attr.desc.isNullOrBlank()
+                                            ) {
+                                                append(' ').append(node.attr.desc)
+                                            }
+                                        }
+                                    },
+                                ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.height(8.dp))
                 GkOutlinedTextField(
                     value = snapshotText,
@@ -550,6 +600,7 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
             error = snapshotsError,
             onRefresh = vm::refreshSnapshots,
             onSelect = vm::selectSnapshot,
+            onPickView = vm::openNodePicker,
             onDismiss = vm::closeSnapshotSheet,
         )
     }

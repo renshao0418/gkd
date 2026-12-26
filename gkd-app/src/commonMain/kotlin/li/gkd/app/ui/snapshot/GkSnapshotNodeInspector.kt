@@ -67,6 +67,7 @@ import li.gkd.app.snapshot.SnapshotNodeTree
 import li.gkd.app.state.Loadable
 import li.gkd.app.ui.component.GkDialog
 import li.gkd.app.ui.component.GkIcon
+import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkPageBottomSpaceDefaults
 import li.gkd.app.ui.component.GkSizedIconButton
@@ -132,8 +133,14 @@ private fun mergeSnapshotOutline(nodes: List<NodeInfo>): List<SnapshotOutlineSeg
 }
 
 @Composable
-fun GkSnapshotNodeOutline(tree: SnapshotNodeTree, selectedId: Int?, bounds: Rect) {
+fun GkSnapshotNodeOutline(
+    tree: SnapshotNodeTree,
+    selectedId: Int?,
+    bounds: Rect,
+    pickedIds: Set<Int> = emptySet(),
+) {
     val highlight = MaterialTheme.colorScheme.primary
+    val pickedColor = Color(0xFF00E676)
     val snapshot = tree.snapshot
     if (snapshot.screenWidth <= 0 || snapshot.screenHeight <= 0 || bounds.isEmpty) return
     val sx = bounds.width / snapshot.screenWidth
@@ -167,6 +174,25 @@ fun GkSnapshotNodeOutline(tree: SnapshotNodeTree, selectedId: Int?, bounds: Rect
         if (visibleImage.isEmpty) return@Canvas
         clipRect(visibleImage.left, visibleImage.top, visibleImage.right, visibleImage.bottom) {
             drawPath(outline, Color.Cyan.copy(alpha = .35f), style = Stroke(width = 1.dp.toPx()))
+            pickedIds.forEach { id ->
+                val attr = tree.nodes[id]?.attr?.takeIf { it.hasArea } ?: return@forEach
+                val rect =
+                    Rect(
+                        bounds.left + attr.left * sx,
+                        bounds.top + attr.top * sy,
+                        bounds.left + attr.right * sx,
+                        bounds.top + attr.bottom * sy,
+                    )
+                if (rect.overlaps(visibleImage)) {
+                    drawRect(pickedColor.copy(alpha = .18f), rect.topLeft, rect.size)
+                    drawRect(
+                        pickedColor,
+                        rect.topLeft,
+                        rect.size,
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                }
+            }
             selectedBounds?.let { a ->
                 val rect =
                     Rect(
@@ -302,6 +328,8 @@ fun GkSnapshotNodeTreeSheet(
     locateRequest: SnapshotNodeLocateRequest?,
     onHide: () -> Unit,
     onRetry: () -> Unit,
+    pickedIds: Set<Int> = emptySet(),
+    onTogglePick: ((Int) -> Unit)? = null,
 ) {
     var fraction by remember { mutableFloatStateOf(.52f) }
     val visibility = remember { MutableTransitionState(false) }.apply { targetState = visible }
@@ -407,6 +435,8 @@ fun GkSnapshotNodeTreeSheet(
                                             onSelect,
                                             onShowProperties,
                                             treeUiState,
+                                            pickedIds = pickedIds,
+                                            onTogglePick = onTogglePick,
                                         )
                                     }
                         }
@@ -477,6 +507,8 @@ private fun ColumnScope.NodeTreeContent(
     onSelect: (Int) -> Unit,
     onShowProperties: (Int) -> Unit,
     state: SnapshotNodeTreeState,
+    pickedIds: Set<Int> = emptySet(),
+    onTogglePick: ((Int) -> Unit)? = null,
 ) {
     val rows = state.rows
     val horizontalState = state.horizontalState
@@ -541,13 +573,17 @@ private fun ColumnScope.NodeTreeContent(
                 val selected = row.id == selectedId
                 val hasChildren = row.id in tree.children
                 val isExpanded = row.id in state.expanded
+                val picked = row.id in pickedIds
                 Row(
                     Modifier.widthIn(min = rowWidth)
                         .background(
-                            if (selected) MaterialTheme.colorScheme.secondaryContainer
-                            else Color.Transparent,
+                            when {
+                                selected -> MaterialTheme.colorScheme.secondaryContainer
+                                picked -> MaterialTheme.colorScheme.tertiaryContainer
+                                else -> Color.Transparent
+                            },
                         )
-                        .semantics { this.selected = selected }
+                        .semantics { this.selected = selected || picked }
                         .combinedClickable(
                             onLongClickLabel = showPropertiesLabel,
                             onLongClick = { onShowProperties(row.id) },
@@ -617,7 +653,23 @@ private fun ColumnScope.NodeTreeContent(
                             )
                         }
                     } else if (row.depth > 0) Spacer(Modifier.width(NodeBranchSize))
-                    SnapshotNodeRowLabel(node, selected)
+                    SnapshotNodeRowLabel(node, selected || picked)
+                    if (onTogglePick != null) {
+                        GkIconButton(
+                            imageVector = if (picked) GkIcons.CheckCircle else GkIcons.Add,
+                            onClick = { onTogglePick(row.id) },
+                            contentDescription =
+                                if (picked) stringResource(Res.string.ai_pick_view_remove)
+                                else stringResource(Res.string.ai_pick_view_add),
+                            colors =
+                                IconButtonDefaults.iconButtonColors(
+                                    contentColor =
+                                        if (picked) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                            modifier = Modifier.size(NodeBranchSize),
+                        )
+                    }
                 }
             }
             gkPageBottomSpace(height = GkPageBottomSpaceDefaults.CompactHeight)
