@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import li.gkd.app.app
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.androidState
 
 private const val MAX_SIDE = 1280
 private const val JPEG_QUALITY = 82

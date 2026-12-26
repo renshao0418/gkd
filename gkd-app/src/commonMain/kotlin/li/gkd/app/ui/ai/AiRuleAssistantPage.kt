@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -69,6 +70,7 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
     val mainVm = MainViewModel.requireCurrent()
+    val context = LocalPlatformContext.current
     val vm = viewModel { AiRuleAssistantViewModel(route) }
     val config by vm.configForm.collectAsStateWithLifecycle()
     val ruleScope by vm.ruleScope.collectAsStateWithLifecycle()
@@ -270,7 +272,8 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                             rememberAsyncImagePainter(
                                 model =
                                     ImageRequest
-                                        .Builder(shot.dataUrl)
+                                        .Builder(context)
+                                        .data(shot.dataUrl)
                                         .memoryCachePolicy(CachePolicy.DISABLED)
                                         .diskCachePolicy(CachePolicy.DISABLED)
                                         .build(),
@@ -283,7 +286,6 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                                 .height(160.dp)
                                 .background(MaterialTheme.colorScheme.surfaceContainer),
                     )
-                }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
