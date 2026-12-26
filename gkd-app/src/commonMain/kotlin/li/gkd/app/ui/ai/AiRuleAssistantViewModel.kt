@@ -1,24 +1,35 @@
 package li.gkd.app.ui.ai
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import li.gkd.app.ai.AiRuleClient
 import li.gkd.app.ai.AiRuleConfig
 import li.gkd.app.ai.AiRuleGeneration
 import li.gkd.app.ai.AiRuleInput
 import li.gkd.app.ai.AiRuleScope
 import li.gkd.app.ai.AiScreenshot
+import li.gkd.app.ai.AiSnapshotText
+import li.gkd.app.ai.loadAiScreenshotFile
 import li.gkd.app.ai.pickAiScreenshot
 import li.gkd.app.app.AppInfoRepository
+import li.gkd.app.model.ComplexSnapshot
 import li.gkd.app.resources.*
 import li.gkd.app.settings.SettingsRepository
+import li.gkd.app.snapshot.SnapshotStore
+import li.gkd.app.time.format
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.navigation.AiRuleAssistantRoute
 import li.gkd.app.ui.navigation.UpsertRuleGroupRoute
 import li.gkd.app.ui.state.BaseViewModel
+import li.gkd.app.util.JsonUtils
 import li.gkd.app.util.ToastUtils
+import li.gkd.db.Snapshot
 import org.jetbrains.compose.resources.getString
 
 class AiRuleAssistantViewModel(
@@ -69,6 +80,27 @@ class AiRuleAssistantViewModel(
 
     val modelSheetVisible: StateFlow<Boolean>
         field = MutableStateFlow(false)
+
+    val snapshotSheetVisible: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val snapshots: StateFlow<List<Snapshot>>
+        field = MutableStateFlow(emptyList())
+
+    val snapshotsLoading: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val snapshotsError: StateFlow<String?>
+        field = MutableStateFlow(null)
+
+    val snapshotLoading: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val selectedSnapshot: StateFlow<Snapshot?>
+        field = MutableStateFlow(null)
+
+    private var snapshotListJob: Job? = null
+    private var snapshotLoadJob: Job? = null
 
     fun setBaseUrl(value: String) {
         configForm.value = configForm.value.copy(baseUrl = value)
@@ -129,6 +161,89 @@ class AiRuleAssistantViewModel(
         scope.launch {
             persistConfig()
             ToastUtils.show(getString(Res.string.ai_config_saved))
+        }
+    }
+
+    fun openSnapshotSheet() {
+        snapshotSheetVisible.value = true
+        loadSnapshots()
+    }
+
+    fun closeSnapshotSheet() {
+        snapshotSheetVisible.value = false
+    }
+
+    fun refreshSnapshots() {
+        loadSnapshots()
+    }
+
+    private fun loadSnapshots() {
+        snapshotListJob?.cancel()
+        snapshotListJob = scope.launch {
+            snapshotsLoading.value = true
+            snapshotsError.value = null
+            try {
+                snapshots.value = SnapshotStore.observeSnapshots().first()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                snapshotsError.value = e.message?.take(300) ?: e::class.simpleName.orEmpty()
+            } finally {
+                snapshotsLoading.value = false
+            }
+        }
+    }
+
+    fun selectSnapshot(snapshot: Snapshot) {
+        closeSnapshotSheet()
+        snapshotLoadJob?.cancel()
+        snapshotLoadJob = scope.launch {
+            snapshotLoading.value = true
+            errorMessage.value = null
+            try {
+                val snapshotFile = SnapshotStore.snapshotFile(snapshot.id)
+                val raw =
+                    withContext(Dispatchers.IO) {
+                        if (!snapshotFile.isFile) return@withContext null
+                        snapshotFile.readText()
+                    }
+                if (raw == null) {
+                    errorMessage.value =
+                        getString(Res.string.ai_snapshot_read_failed) +
+                            ": " +
+                            snapshot.id.format("yyyy-MM-dd HH:mm:ss")
+                    return@launch
+                }
+                val complex =
+                    withContext(Dispatchers.Default) {
+                        JsonUtils.keepingNulls.decodeFromString<ComplexSnapshot>(raw)
+                    }
+                val nodeText = withContext(Dispatchers.Default) { AiSnapshotText.build(complex) }
+                if (nodeText.isBlank()) {
+                    errorMessage.value = getString(Res.string.ai_snapshot_empty)
+                    return@launch
+                }
+                val screenshotFile = SnapshotStore.screenshotFile(snapshot.id)
+                val image =
+                    loadAiScreenshotFile(
+                        path = screenshotFile.absolutePath,
+                        fileName = "snapshot-${snapshot.id.format("MMdd-HHmmss")}.webp",
+                    )
+                snapshotText.value = nodeText
+                screenshot.value = image
+                selectedSnapshot.value = snapshot
+                if (snapshot.appId.isNotBlank()) appId.value = snapshot.appId
+                generation.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorMessage.value =
+                    getString(Res.string.ai_snapshot_read_failed) +
+                        ": " +
+                        (e.message?.take(300) ?: e::class.simpleName.orEmpty())
+            } finally {
+                snapshotLoading.value = false
+            }
         }
     }
 

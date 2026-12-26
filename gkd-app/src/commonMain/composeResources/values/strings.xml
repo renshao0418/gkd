@@ -1254,7 +1254,7 @@
     <string name="ai_requirement">What should GKD do?</string>
     <string name="ai_requirement_placeholder">For example: auto click Skip when opening this app</string>
     <string name="ai_snapshot">Snapshot nodes (recommended)</string>
-    <string name="ai_snapshot_hint">In Snapshot, tap the target node, copy it and paste here. Real vid and text values make rules far more accurate</string>
+    <string name="ai_snapshot_hint">Pick a snapshot from Snapshot history, or tap a target node in Snapshots, copy it and paste here. Real vid and text values make rules far more accurate</string>
     <string name="ai_snapshot_placeholder">Paste copied node properties here</string>
     <string name="ai_generate">Generate rule</string>
     <string name="ai_not_configured">Configure the AI service first</string>
@@ -1271,8 +1271,17 @@
     <string name="ai_refresh_models">Refresh model list</string>
     <string name="ai_models_loading">Loading models…</string>
     <string name="ai_no_models">No models available</string>
-    <string name="ai_input_hint">A screenshot alone is enough to generate a rule; adding snapshot nodes makes it more accurate</string>
+    <string name="ai_input_hint">A screenshot or a snapshot alone is enough to generate a rule; adding snapshot nodes makes it more accurate</string>
     <string name="ai_pick_screenshot">Upload screenshot</string>
     <string name="ai_remove_screenshot">Remove screenshot</string>
-    <string name="ai_input_required">Describe the requirement or upload a screenshot</string>
+    <string name="ai_input_required">Describe the requirement, upload a screenshot, or choose a snapshot</string>
+    <string name="ai_pick_snapshot">Choose from snapshots</string>
+    <string name="ai_snapshot_sheet_title">Choose a snapshot</string>
+    <string name="ai_refresh_snapshots">Refresh snapshot list</string>
+    <string name="ai_snapshots_loading">Loading snapshot history…</string>
+    <string name="ai_snapshots_empty">No snapshot history yet. Capture one in Snapshots first</string>
+    <string name="ai_snapshot_loading">Reading snapshot…</string>
+    <string name="ai_snapshot_read_failed">Failed to read snapshot</string>
+    <string name="ai_snapshot_empty">This snapshot contains no usable nodes</string>
+    <string name="ai_snapshot_loaded">Snapshot loaded: %1$s</string>
 </resources>

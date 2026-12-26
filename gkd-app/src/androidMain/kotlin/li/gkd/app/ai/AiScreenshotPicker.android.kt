@@ -36,33 +36,42 @@ actual suspend fun pickAiScreenshot(): AiScreenshot? =
             context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
                 ?: return@withContext null
-        val scale =
-            minOf(
-                1f,
-                MAX_SIDE.toFloat() / maxOf(original.width, original.height).coerceAtLeast(1),
-            )
-        val bitmap =
-            if (scale < 1f) {
-                Bitmap.createScaledBitmap(
-                    original,
-                    (original.width * scale).toInt().coerceAtLeast(1),
-                    (original.height * scale).toInt().coerceAtLeast(1),
-                    true,
-                )
-            } else original
-        try {
-            val output = ByteArrayOutputStream()
-            val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)
-            if (!ok) return@withContext null
-            val compressed = output.toByteArray()
-            val base64 = android.util.Base64.encodeToString(compressed, android.util.Base64.NO_WRAP)
-            AiScreenshot(
-                dataUrl = "data:image/jpeg;base64,$base64",
-                fileName = fileName,
-                sizeBytes = compressed.size.toLong(),
-            )
-        } finally {
-            if (bitmap !== original) bitmap.recycle()
-            original.recycle()
-        }
+        original.toAiScreenshot(fileName)
     }
+
+actual suspend fun loadAiScreenshotFile(path: String, fileName: String): AiScreenshot? =
+    withContext(Dispatchers.IO) {
+        val original = BitmapFactory.decodeFile(path) ?: return@withContext null
+        original.toAiScreenshot(fileName)
+    }
+
+private fun Bitmap.toAiScreenshot(fileName: String): AiScreenshot? {
+    val scale =
+        minOf(
+            1f,
+            MAX_SIDE.toFloat() / maxOf(width, height).coerceAtLeast(1),
+        )
+    val bitmap =
+        if (scale < 1f) {
+            Bitmap.createScaledBitmap(
+                this,
+                (width * scale).toInt().coerceAtLeast(1),
+                (height * scale).toInt().coerceAtLeast(1),
+                true,
+            )
+        } else this
+    return try {
+        val output = ByteArrayOutputStream()
+        if (!bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, output)) return null
+        val compressed = output.toByteArray()
+        val base64 = android.util.Base64.encodeToString(compressed, android.util.Base64.NO_WRAP)
+        AiScreenshot(
+            dataUrl = "data:image/jpeg;base64,$base64",
+            fileName = fileName,
+            sizeBytes = compressed.size.toLong(),
+        )
+    } finally {
+        if (bitmap !== this) bitmap.recycle()
+        recycle()
+    }
+}

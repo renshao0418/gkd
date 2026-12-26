@@ -1247,7 +1247,7 @@
     <string name="ai_requirement">想让 GKD 做什么？</string>
     <string name="ai_requirement_placeholder">例如：打开这个应用时自动点击跳过按钮</string>
     <string name="ai_snapshot">快照节点信息（强烈建议填写）</string>
-    <string name="ai_snapshot_hint">在「快照」中点击目标节点并复制后粘贴到这里，真实的 vid 与 text 能显著提高规则准确率</string>
+    <string name="ai_snapshot_hint">可直接从「快照记录」中选择界面快照，或在「快照」中点击目标节点复制后粘贴到这里；真实的 vid 与 text 能显著提高规则准确率</string>
     <string name="ai_snapshot_placeholder">粘贴复制的节点属性...</string>
     <string name="ai_generate">让 AI 生成规则</string>
     <string name="ai_not_configured">请先配置 AI 服务</string>
@@ -1264,8 +1264,17 @@
     <string name="ai_refresh_models">刷新模型列表</string>
     <string name="ai_models_loading">正在获取模型列表…</string>
     <string name="ai_no_models">暂无可用模型</string>
-    <string name="ai_input_hint">只上传截图也能生成规则；同时粘贴快照节点会更准确</string>
+    <string name="ai_input_hint">只上传截图或选择快照也能生成规则；同时粘贴快照节点会更准确</string>
     <string name="ai_pick_screenshot">上传截图</string>
     <string name="ai_remove_screenshot">移除截图</string>
-    <string name="ai_input_required">请描述需求或上传截图</string>
+    <string name="ai_input_required">请描述需求、上传截图或选择快照</string>
+    <string name="ai_pick_snapshot">从快照记录选择</string>
+    <string name="ai_snapshot_sheet_title">选择快照</string>
+    <string name="ai_refresh_snapshots">刷新快照列表</string>
+    <string name="ai_snapshots_loading">正在加载快照记录…</string>
+    <string name="ai_snapshots_empty">暂无快照记录，先去「快照」截一张吧</string>
+    <string name="ai_snapshot_loading">正在读取快照…</string>
+    <string name="ai_snapshot_read_failed">读取快照失败</string>
+    <string name="ai_snapshot_empty">快照中没有可用的节点</string>
+    <string name="ai_snapshot_loaded">已读取快照：%1$s</string>
 </resources>

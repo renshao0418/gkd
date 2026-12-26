@@ -54,3 +54,5 @@ data class AiRuleGeneration(
 )
 
 expect suspend fun pickAiScreenshot(): AiScreenshot?
+
+expect suspend fun loadAiScreenshotFile(path: String, fileName: String): AiScreenshot?

@@ -44,3 +44,31 @@ actual suspend fun pickAiScreenshot(): AiScreenshot? =
             sizeBytes = bytes.size.toLong(),
         )
     }
+
+actual suspend fun loadAiScreenshotFile(path: String, fileName: String): AiScreenshot? =
+    withContext(Dispatchers.IO) {
+        val file = File(path)
+        if (!file.isFile) return@withContext null
+        val bytes = file.readBytes()
+        if (bytes.isEmpty() || bytes.size > MAX_BYTES) return@withContext null
+        val mime = detectImageMime(bytes)
+        AiScreenshot(
+            dataUrl = "data:$mime;base64,${Base64.getEncoder().encodeToString(bytes)}",
+            fileName = fileName,
+            sizeBytes = bytes.size.toLong(),
+        )
+    }
+
+private fun detectImageMime(bytes: ByteArray): String {
+    fun matches(vararg expected: Int): Boolean =
+        bytes.size >= expected.size &&
+            expected.indices.all { (bytes[it].toInt() and 0xff) == expected[it] }
+    return when {
+        matches(0x89, 0x50, 0x4e, 0x47) -> "image/png"
+        matches(0xff, 0xd8, 0xff) -> "image/jpeg"
+        matches(0x52, 0x49, 0x46, 0x46) && bytes.size >= 12 -> "image/webp"
+        matches(0x47, 0x49, 0x46, 0x38) -> "image/gif"
+        matches(0x42, 0x4d) -> "image/bmp"
+        else -> "image/jpeg"
+    }
+}

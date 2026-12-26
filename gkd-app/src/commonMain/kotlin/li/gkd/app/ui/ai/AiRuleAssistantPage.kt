@@ -53,7 +53,9 @@ import coil3.request.ImageRequest
 import androidx.lifecycle.viewmodel.compose.viewModel
 import li.gkd.app.ai.AiRuleScope
 import li.gkd.app.ai.AiValidationResult
+import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.resources.*
+import li.gkd.app.time.format
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
@@ -86,6 +88,15 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
     val modelLoading by vm.modelLoading.collectAsStateWithLifecycle()
     val modelError by vm.modelError.collectAsStateWithLifecycle()
     val modelsLoaded by vm.modelsLoaded.collectAsStateWithLifecycle()
+    val snapshotSheetVisible by vm.snapshotSheetVisible.collectAsStateWithLifecycle()
+    val snapshots by vm.snapshots.collectAsStateWithLifecycle()
+    val snapshotsLoading by vm.snapshotsLoading.collectAsStateWithLifecycle()
+    val snapshotsError by vm.snapshotsError.collectAsStateWithLifecycle()
+    val snapshotLoading by vm.snapshotLoading.collectAsStateWithLifecycle()
+    val selectedSnapshot by vm.selectedSnapshot.collectAsStateWithLifecycle()
+    val catalog by AppInfoRepository.state.collectAsStateWithLifecycle()
+    val appNames =
+        remember(catalog.snapshot) { catalog.snapshot?.apps.orEmpty().mapValues { it.value.name } }
 
     var configExpanded by remember { mutableStateOf(!config.isConfigured) }
 
@@ -294,6 +305,52 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = vm::openSnapshotSheet,
+                        enabled = !loading && !snapshotLoading,
+                    ) {
+                        if (snapshotLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        } else {
+                            Icon(
+                                GkIcons.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            if (snapshotLoading) {
+                                stringResource(Res.string.ai_snapshot_loading)
+                            } else {
+                                stringResource(Res.string.ai_pick_snapshot)
+                            },
+                        )
+                    }
+                    val picked = selectedSnapshot
+                    if (picked != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text =
+                                stringResource(
+                                    Res.string.ai_snapshot_loaded,
+                                    (appNames[picked.appId] ?: picked.appId) +
+                                        " · " +
+                                        picked.id.format("HH:mm:ss"),
+                                ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 GkOutlinedTextField(
                     value = snapshotText,
                     onValueChange = vm::setSnapshotText,
@@ -308,6 +365,7 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                         onClick = vm::generate,
                         enabled =
                             !loading &&
+                                !snapshotLoading &&
                                 config.isConfigured &&
                                 (requirement.isNotBlank() || snapshotText.isNotBlank() || screenshot != null) &&
                                 (ruleScope != AiRuleScope.App || appId.isNotBlank()),
@@ -411,6 +469,18 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
             onSelect = vm::selectModel,
             onRefresh = { vm.openModelSheet(refresh = true) },
             onDismiss = vm::closeModelSheet,
+        )
+    }
+
+    if (snapshotSheetVisible) {
+        AiSnapshotPickerSheet(
+            snapshots = snapshots,
+            appNames = appNames,
+            loading = snapshotsLoading,
+            error = snapshotsError,
+            onRefresh = vm::refreshSnapshots,
+            onSelect = vm::selectSnapshot,
+            onDismiss = vm::closeSnapshotSheet,
         )
     }
 }
