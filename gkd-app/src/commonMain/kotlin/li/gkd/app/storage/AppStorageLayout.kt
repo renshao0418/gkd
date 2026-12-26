@@ -36,6 +36,10 @@ class AppStorageLayout(
     val snapshot
         get() = directory(files, HistoryDirectory.Snapshot.path)
 
+    /** Keeps AI assistant artifacts such as screenshots referenced by rule generation history. */
+    val aiAssistant
+        get() = directory(files, "ai-assistant")
+
     val log
         get() = directory(files, HistoryDirectory.Log.path)
 

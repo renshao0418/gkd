@@ -69,6 +69,7 @@ private fun Bitmap.toAiScreenshot(fileName: String): AiScreenshot? {
             dataUrl = "data:image/jpeg;base64,$base64",
             fileName = fileName,
             sizeBytes = compressed.size.toLong(),
+            bytes = compressed,
         )
     } finally {
         if (bitmap !== this) bitmap.recycle()

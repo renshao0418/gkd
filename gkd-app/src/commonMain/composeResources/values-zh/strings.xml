@@ -1301,4 +1301,18 @@
     <string name="ai_snapshot_pick_view">在快照预览中挑选 View</string>
     <string name="ai_snapshot_picked_views">已选 %1$s 个 View：%2$s</string>
     <string name="ai_snapshot_pick_view_hint">在快照预览图上点击目标 View，或在节点树中长按加入已选，再交给 AI 写规则</string>
+    <string name="ai_thinking_title">AI 思考过程</string>
+    <string name="ai_thinking_streaming">思考中…</string>
+    <string name="ai_thinking_waiting">模型返回思考内容后会实时显示在这里</string>
+    <string name="ai_thinking_expand">展开思考过程</string>
+    <string name="ai_thinking_collapse">收起思考过程</string>
+    <string name="ai_history_title">生成历史</string>
+    <string name="ai_history_hint">点击记录可还原当时的配置（最多保留 50 条）</string>
+    <string name="ai_history_empty">还没有生成过规则</string>
+    <string name="ai_history_restored">已还原当时的配置</string>
+    <string name="ai_history_delete">删除这条记录</string>
+    <string name="ai_history_no_requirement">无需求描述</string>
+    <string name="ai_history_with_snapshot">含快照</string>
+    <string name="ai_history_with_screenshot">含截图</string>
+    <string name="ai_history_with_thinking">含思考过程</string>
 </resources>

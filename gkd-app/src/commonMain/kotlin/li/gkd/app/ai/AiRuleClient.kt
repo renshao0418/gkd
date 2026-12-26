@@ -3,12 +3,18 @@ package li.gkd.app.ai
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.post
+import io.ktor.client.HttpClient
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.LineEnding
+import io.ktor.utils.io.readLine
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -17,6 +23,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -24,7 +31,7 @@ import li.gkd.app.network.NetworkClients
 import li.gkd.app.subscription.SubscriptionEditResult
 import li.gkd.app.subscription.SubscriptionInputParser
 
-private const val REQUEST_TIMEOUT_MS = 60_000L
+private const val STREAM_TIMEOUT_MS = 300_000L
 private const val MODELS_TIMEOUT_MS = 20_000L
 private const val MAX_SNAPSHOT_CHARS = 12_000
 private val json = Json { ignoreUnknownKeys = true }
@@ -33,13 +40,35 @@ object AiRuleClient {
     suspend fun generate(
         config: AiRuleConfig,
         input: AiRuleInput,
+        onReasoningDelta: (String) -> Unit = {},
+    ): AiRuleGeneration =
+        generate(NetworkClients.client, config, input, onReasoningDelta)
+
+    internal suspend fun generate(
+        client: HttpClient,
+        config: AiRuleConfig,
+        input: AiRuleInput,
+        onReasoningDelta: (String) -> Unit = {},
     ): AiRuleGeneration {
         require(config.isConfigured) { "AI service is not configured" }
         require(input.hasContent) { "Requirement, snapshot or screenshot is required" }
         val messages = buildMessages(input)
-        val first = extractRuleText(requestChat(config, messages))
+        val reasoning = StringBuilder()
+        val onReasoning: (String) -> Unit = { delta ->
+            if (delta.isNotEmpty()) {
+                reasoning.append(delta)
+                onReasoningDelta(delta)
+            }
+        }
+        val first = extractRuleText(requestChat(client, config, messages, onReasoning))
         val firstValidation = validate(first, input)
-        val firstError = (firstValidation as? AiValidationResult.Invalid)?.message ?: return AiRuleGeneration(first, AiValidationResult.Valid)
+        val firstError =
+            (firstValidation as? AiValidationResult.Invalid)?.message
+                ?: return AiRuleGeneration(
+                    text = first,
+                    validation = AiValidationResult.Valid,
+                    reasoning = reasoning.toString(),
+                )
         val repairMessages =
             messages + listOf(
                 ChatMessage("assistant", first),
@@ -49,11 +78,13 @@ object AiRuleClient {
                         "请只修正错误并重新输出完整的 JSON5 规则对象，不要输出其他内容",
                 ),
             )
-        val repairedText = extractRuleText(requestChat(config, repairMessages))
+        val repairedText =
+            extractRuleText(requestChat(client, config, repairMessages, onReasoning))
         return AiRuleGeneration(
             text = repairedText,
             validation = validate(repairedText, input),
             repaired = true,
+            reasoning = reasoning.toString(),
         )
     }
 
@@ -243,8 +274,10 @@ object AiRuleClient {
     }
 
     private suspend fun requestChat(
+        client: HttpClient,
         config: AiRuleConfig,
         messages: List<ChatMessage>,
+        onReasoningDelta: (String) -> Unit = {},
     ): String {
         val endpoint =
             config.baseUrl.trim().trimEnd('/').let { root ->
@@ -256,41 +289,124 @@ object AiRuleClient {
                     model = config.model.trim(),
                     messages = toWireMessages(messages),
                     temperature = 0.2,
+                    stream = true,
                 ),
             )
-        val responseText =
-            withTimeout(REQUEST_TIMEOUT_MS) {
-                NetworkClients.client.post(endpoint) {
+        return try {
+            withTimeout(STREAM_TIMEOUT_MS) {
+                client.preparePost(endpoint) {
                     bearerAuth(config.apiKey.trim())
                     header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                    header(HttpHeaders.Accept, "text/event-stream")
                     setBody(body)
-                }.let { response ->
-                    val text = response.bodyAsText()
+                }.execute { response ->
                     if (!response.status.isSuccess()) {
-                        throw AiRuleException(extractApiError(text, response.status.value))
+                        throw AiRuleException(extractApiError(response.bodyAsText(), response.status.value))
                     }
-                    text
+                    val contentType = response.headers[HttpHeaders.ContentType].orEmpty()
+                    if (contentType.contains("event-stream", ignoreCase = true)) {
+                        readChatStream(response.bodyAsChannel(), onReasoningDelta)
+                    } else {
+                        // 部分网关会忽略 stream 参数，直接返回完整 JSON 响应
+                        val parsed = parseChatResponse(response.bodyAsText())
+                        if (parsed.reasoning.isNotEmpty()) onReasoningDelta(parsed.reasoning)
+                        parsed.content
+                    }
                 }
             }
-        return parseChatContent(responseText)
+        } catch (e: TimeoutCancellationException) {
+            throw AiRuleException("AI request timed out")
+        }
     }
 
-    fun parseChatContent(responseText: String): String {
+    private suspend fun readChatStream(
+        channel: ByteReadChannel,
+        onReasoningDelta: (String) -> Unit,
+    ): String {
+        val content = StringBuilder()
+        while (true) {
+            val line = channel.readLine(LineEnding.Lenient) ?: break
+            val trimmed = line.trim()
+            if (!trimmed.startsWith("data:")) continue
+            val data = trimmed.removePrefix("data:").trim()
+            if (data.isEmpty()) continue
+            if (data == "[DONE]") break
+            // 忽略少数网关发送的非 JSON 心跳/注释
+            if (!data.startsWith("{")) continue
+            val chunk = parseStreamChunk(data)
+            if (chunk.reasoning.isNotEmpty()) onReasoningDelta(chunk.reasoning)
+            if (chunk.content.isNotEmpty()) content.append(chunk.content)
+        }
+        if (content.isEmpty()) throw AiRuleException("AI response contains no text")
+        return content.toString()
+    }
+
+    fun parseChatContent(responseText: String): String = parseChatResponse(responseText).content
+
+    fun parseChatResponse(responseText: String): ChatResponse {
         val root =
             runCatching { json.parseToJsonElement(responseText).jsonObject }
                 .getOrElse { throw AiRuleException("Invalid AI response") }
+        throwIfApiError(root)
         val choices = root["choices"] as? JsonArray
         val first = choices?.firstOrNull() as? JsonObject
         val message = first?.get("message") as? JsonObject
-        val content = message?.get("content") ?: first?.get("text")
-        return when (content) {
-            is JsonPrimitive -> content.content
+        val content =
+            extractContent(message?.get("content") ?: first?.get("text"))
+                ?: throw AiRuleException("AI response contains no text")
+        return ChatResponse(
+            content = content,
+            reasoning = extractReasoning(message) ?: extractReasoning(first) ?: "",
+        )
+    }
+
+    /**
+     * Parses one SSE `data:` payload. Supports OpenAI style delta chunks as well as common
+     * reasoning fields (`reasoning_content`, `reasoning`, `thinking`).
+     */
+    fun parseStreamChunk(data: String): ChatStreamChunk {
+        val root =
+            runCatching { json.parseToJsonElement(data).jsonObject }
+                .getOrElse { throw AiRuleException("Invalid AI response") }
+        throwIfApiError(root)
+        val choices = root["choices"] as? JsonArray
+        val first = choices?.firstOrNull() as? JsonObject
+        val delta = (first?.get("delta") as? JsonObject) ?: (first?.get("message") as? JsonObject)
+        val content = extractContent(delta?.get("content")) ?: extractContent(first?.get("text")) ?: ""
+        val reasoning = extractReasoning(delta) ?: extractReasoning(first) ?: ""
+        return ChatStreamChunk(content = content, reasoning = reasoning)
+    }
+
+    private fun extractContent(element: JsonElement?): String? =
+        when (element) {
+            is JsonPrimitive -> element.contentOrNull
             is JsonArray ->
-                content.joinToString("") { part ->
-                    (part as? JsonObject)?.get("text")?.jsonPrimitive?.content.orEmpty()
+                element.joinToString("") { part ->
+                    (part as? JsonObject)?.get("text")?.let { text ->
+                        (text as? JsonPrimitive)?.contentOrNull.orEmpty()
+                    }.orEmpty()
                 }
-            else -> throw AiRuleException("AI response contains no text")
+            else -> null
         }
+
+    private fun extractReasoning(container: JsonObject?): String? {
+        if (container == null) return null
+        for (key in REASONING_KEYS) {
+            val text = extractContent(container[key])
+            if (!text.isNullOrEmpty()) return text
+        }
+        return null
+    }
+
+    private fun throwIfApiError(root: JsonObject) {
+        val error = root["error"] ?: return
+        val message =
+            when (error) {
+                is JsonObject -> error["message"]?.jsonPrimitive?.contentOrNull
+                is JsonPrimitive -> error.contentOrNull
+                else -> null
+            }
+        if (!message.isNullOrBlank()) throw AiRuleException(message.take(300))
     }
 
     private fun extractApiError(
@@ -323,9 +439,22 @@ data class ChatMessage(
     val imageDataUrls: List<String> = emptyList(),
 )
 
+data class ChatResponse(
+    val content: String,
+    val reasoning: String = "",
+)
+
+data class ChatStreamChunk(
+    val content: String = "",
+    val reasoning: String = "",
+)
+
 @Serializable
 private data class ChatCompletionRequest(
     val model: String,
     val messages: List<JsonObject>,
     val temperature: Double,
+    val stream: Boolean = false,
 )
+
+private val REASONING_KEYS = listOf("reasoning_content", "reasoning", "thinking")

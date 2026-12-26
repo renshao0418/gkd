@@ -26,6 +26,8 @@ data class AiScreenshot(
     val dataUrl: String,
     val fileName: String,
     val sizeBytes: Long,
+    /** Original (compressed) image bytes, used to persist the screenshot into history. */
+    val bytes: ByteArray = ByteArray(0),
 )
 
 data class AiRuleInput(
@@ -51,6 +53,8 @@ data class AiRuleGeneration(
     val text: String,
     val validation: AiValidationResult,
     val repaired: Boolean = false,
+    /** Reasoning/thinking streamed by the model (empty when the model returns none). */
+    val reasoning: String = "",
 )
 
 expect suspend fun pickAiScreenshot(): AiScreenshot?

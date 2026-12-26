@@ -94,6 +94,52 @@ class AiRuleClientTest {
     }
 
     @Test
+    fun parseStreamChunkReadsContentAndReasoningFields() {
+        val reasoningChunk =
+            AiRuleClient.parseStreamChunk(
+                """{"choices":[{"delta":{"reasoning_content":"先看跳过按钮"}}]}""",
+            )
+        assertEquals("先看跳过按钮", reasoningChunk.reasoning)
+        assertEquals("", reasoningChunk.content)
+        val nullContentChunk =
+            AiRuleClient.parseStreamChunk(
+                """{"choices":[{"delta":{"content":null,"reasoning_content":"继续"}}]}""",
+            )
+        assertEquals("", nullContentChunk.content)
+        assertEquals("继续", nullContentChunk.reasoning)
+        val contentChunk =
+            AiRuleClient.parseStreamChunk(
+                """{"choices":[{"delta":{"content":"{name: 'a'}"}}]}""",
+            )
+        assertEquals("{name: 'a'}", contentChunk.content)
+        assertEquals("", contentChunk.reasoning)
+        assertEquals(
+            "thinking",
+            AiRuleClient.parseStreamChunk(
+                """{"choices":[{"delta":{"reasoning":"thinking"}}]}""",
+            ).reasoning,
+        )
+        val finishChunk =
+            AiRuleClient.parseStreamChunk(
+                """{"choices":[{"delta":{},"finish_reason":"stop"}]}""",
+            )
+        assertEquals("", finishChunk.content)
+        assertEquals("", finishChunk.reasoning)
+        assertFailsWith<AiRuleException> {
+            AiRuleClient.parseStreamChunk("""{"error":{"message":"bad key"}}""")
+        }
+    }
+
+    @Test
+    fun parseChatResponseReadsReasoningField() {
+        val response =
+            """{"choices":[{"message":{"role":"assistant","reasoning_content":"先思考","content":"{\"name\":\"a\"}"}}]}"""
+        val parsed = AiRuleClient.parseChatResponse(response)
+        assertEquals("""{"name":"a"}""", parsed.content)
+        assertEquals("先思考", parsed.reasoning)
+    }
+
+    @Test
     fun parseModelsResponseSortsAndDeduplicatesIds() {
         val response =
             """{"object":"list","data":[{"id":"gpt-4o-mini"},{"id":"deepseek-chat"},{"id":"gpt-4o-mini"}]}"""

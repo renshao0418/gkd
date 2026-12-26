@@ -42,6 +42,7 @@ actual suspend fun pickAiScreenshot(): AiScreenshot? =
             dataUrl = "data:$mime;base64,$base64",
             fileName = selected.name,
             sizeBytes = bytes.size.toLong(),
+            bytes = bytes,
         )
     }
 
@@ -56,6 +57,7 @@ actual suspend fun loadAiScreenshotFile(path: String, fileName: String): AiScree
             dataUrl = "data:$mime;base64,${Base64.getEncoder().encodeToString(bytes)}",
             fileName = fileName,
             sizeBytes = bytes.size.toLong(),
+            bytes = bytes,
         )
     }
 

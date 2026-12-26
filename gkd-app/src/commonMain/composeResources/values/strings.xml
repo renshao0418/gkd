@@ -1308,4 +1308,18 @@
     <string name="ai_snapshot_pick_view">Pick views in snapshot</string>
     <string name="ai_snapshot_picked_views">%1$s views picked: %2$s</string>
     <string name="ai_snapshot_pick_view_hint">Tap a view on the snapshot preview (or long-press its node tree row) to send it to the AI</string>
+    <string name="ai_thinking_title">AI thinking process</string>
+    <string name="ai_thinking_streaming">Thinking…</string>
+    <string name="ai_thinking_waiting">Thinking will stream here once the model returns it</string>
+    <string name="ai_thinking_expand">Show thinking process</string>
+    <string name="ai_thinking_collapse">Hide thinking process</string>
+    <string name="ai_history_title">Generation history</string>
+    <string name="ai_history_hint">Tap a record to restore the configuration used back then (up to 50 kept)</string>
+    <string name="ai_history_empty">No rules generated yet</string>
+    <string name="ai_history_restored">Restored the configuration from that generation</string>
+    <string name="ai_history_delete">Delete this record</string>
+    <string name="ai_history_no_requirement">No requirement text</string>
+    <string name="ai_history_with_snapshot">Snapshot text</string>
+    <string name="ai_history_with_screenshot">Screenshot</string>
+    <string name="ai_history_with_thinking">Thinking process</string>
 </resources>

@@ -12,10 +12,14 @@ import kotlinx.coroutines.withContext
 import li.gkd.app.ai.AiRuleClient
 import li.gkd.app.ai.AiRuleConfig
 import li.gkd.app.ai.AiRuleGeneration
+import li.gkd.app.ai.AiRuleHistoryFiles
+import li.gkd.app.ai.AiRuleHistoryItem
+import li.gkd.app.ai.mergeAiRuleHistory
 import li.gkd.app.ai.AiRuleInput
 import li.gkd.app.ai.AiRuleScope
 import li.gkd.app.ai.AiScreenshot
 import li.gkd.app.ai.AiSnapshotText
+import li.gkd.app.ai.AiValidationResult
 import li.gkd.app.ai.loadAiScreenshotFile
 import li.gkd.app.ai.pickAiScreenshot
 import li.gkd.app.app.AppInfoRepository
@@ -117,6 +121,16 @@ class AiRuleAssistantViewModel(
     /** Nodes the user explicitly picked in the snapshot node picker (id -> node). */
     val pickedNodes: StateFlow<Map<Int, NodeInfo>>
         field = MutableStateFlow(emptyMap())
+
+    /** Thinking process streamed by the model for the current/last generation. */
+    val thinking: StateFlow<String>
+        field = MutableStateFlow("")
+
+    val historySheetVisible: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val history: StateFlow<List<AiRuleHistoryItem>>
+        get() = SettingsRepository.aiRuleHistory
 
     private var snapshotCache: Pair<Long, ComplexSnapshot>? = null
     private var snapshotComplexJob: Job? = null
@@ -536,6 +550,8 @@ class AiRuleAssistantViewModel(
             loading.value = true
             errorMessage.value = null
             generation.value = null
+            thinking.value = ""
+            val reasoningBuffer = StringBuilder()
             try {
                 val config = configForm.value
                 if (!config.isConfigured) {
@@ -565,7 +581,31 @@ class AiRuleAssistantViewModel(
                         screenshotDataUrl = image?.dataUrl,
                         currentRuleText = currentRuleText.value?.takeIf { it.isNotBlank() },
                     )
-                generation.value = AiRuleClient.generate(config, input)
+                val pickedRule = selectedExistingRule.value
+                val result =
+                    AiRuleClient.generate(
+                        config = config,
+                        input = input,
+                        onReasoningDelta = { delta ->
+                            reasoningBuffer.append(delta)
+                            thinking.value = reasoningBuffer.toString()
+                        },
+                    )
+                thinking.value = reasoningBuffer.toString()
+                generation.value = result
+                recordHistory(
+                    id = System.currentTimeMillis(),
+                    requirement = requirementText,
+                    scope = currentScope,
+                    appId = targetAppId.orEmpty(),
+                    currentRuleText = input.currentRuleText,
+                    snapshotText = snapshot,
+                    snapshotId = selectedSnapshot.value?.id,
+                    screenshot = image,
+                    pickedRule = pickedRule,
+                    result = result,
+                    reasoning = reasoningBuffer.toString(),
+                )
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -573,6 +613,129 @@ class AiRuleAssistantViewModel(
             } finally {
                 loading.value = false
             }
+        }
+    }
+
+    private suspend fun recordHistory(
+        id: Long,
+        requirement: String,
+        scope: AiRuleScope,
+        appId: String,
+        currentRuleText: String?,
+        snapshotText: String,
+        snapshotId: Long?,
+        screenshot: AiScreenshot?,
+        pickedRule: AiExistingRule?,
+        result: AiRuleGeneration,
+        reasoning: String,
+    ) {
+        try {
+            val (screenshotFile, screenshotName) =
+                AiRuleHistoryFiles.saveScreenshot(id, screenshot)
+            val item =
+                AiRuleHistoryItem(
+                    id = id,
+                    requirement = requirement,
+                    scope = scope.name,
+                    appId = appId,
+                    currentRuleText = currentRuleText,
+                    snapshotText = snapshotText,
+                    snapshotId = snapshotId,
+                    screenshotFile = screenshotFile,
+                    screenshotName = screenshotName,
+                    ruleText = result.text,
+                    valid = result.validation is AiValidationResult.Valid,
+                    validationMessage =
+                        (result.validation as? AiValidationResult.Invalid)?.message,
+                    repaired = result.repaired,
+                    reasoning = reasoning.take(MAX_HISTORY_REASONING_CHARS),
+                    existingRuleSubsId = pickedRule?.subsId,
+                    existingRuleGroupKey = pickedRule?.groupKey,
+                    existingRuleAppId = pickedRule?.appId,
+                )
+            val (kept, dropped) =
+                mergeAiRuleHistory(SettingsRepository.aiRuleHistory.value, item)
+            SettingsRepository.saveAiRuleHistory(kept)
+            dropped.forEach { old ->
+                AiRuleHistoryFiles.deleteScreenshot(old.screenshotFile)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 历史记录只是辅助功能，写入失败不影响本次生成结果
+        }
+    }
+
+    fun openHistorySheet() {
+        historySheetVisible.value = true
+    }
+
+    fun closeHistorySheet() {
+        historySheetVisible.value = false
+    }
+
+    fun deleteHistoryItem(item: AiRuleHistoryItem) {
+        scope.launch {
+            runCatching {
+                SettingsRepository.saveAiRuleHistory(
+                    SettingsRepository.aiRuleHistory.value.filterNot { it.id == item.id },
+                )
+                AiRuleHistoryFiles.deleteScreenshot(item.screenshotFile)
+            }
+        }
+    }
+
+    /** Restores the inputs and result of one history record into the assistant form. */
+    fun restoreHistoryItem(item: AiRuleHistoryItem) {
+        closeHistorySheet()
+        requirement.value = item.requirement
+        ruleScope.value =
+            runCatching { AiRuleScope.valueOf(item.scope) }.getOrDefault(AiRuleScope.App)
+        appId.value = item.appId
+        snapshotText.value = item.snapshotText
+        currentRuleText.value = item.currentRuleText
+        selectedExistingRule.value = null
+        pickedNodes.value = emptyMap()
+        thinking.value = item.reasoning
+        errorMessage.value = null
+        generation.value =
+            AiRuleGeneration(
+                text = item.ruleText,
+                validation =
+                    if (item.valid) {
+                        AiValidationResult.Valid
+                    } else {
+                        AiValidationResult.Invalid(item.validationMessage.orEmpty())
+                    },
+                repaired = item.repaired,
+                reasoning = item.reasoning,
+            )
+        scope.launch {
+            screenshot.value = AiRuleHistoryFiles.loadScreenshot(item)
+            val snapshot =
+                item.snapshotId?.let { snapshotId ->
+                    runCatching { loadSnapshotRecord(snapshotId) }.getOrNull()
+                }
+            selectedSnapshot.value = snapshot
+            pickedSnapshots.value = listOfNotNull(snapshot)
+            if (item.existingRuleSubsId != null) {
+                val restoredRule =
+                    runCatching {
+                            val subscriptionSnapshot = SubscriptionRepository.awaitSnapshot()
+                            val appNames =
+                                AppInfoRepository.snapshot?.apps.orEmpty().mapValues {
+                                    it.value.name
+                                }
+                            buildAiExistingRules(subscriptionSnapshot, appNames).firstOrNull {
+                                it.subsId == item.existingRuleSubsId &&
+                                    it.groupKey == item.existingRuleGroupKey &&
+                                    it.appId == item.existingRuleAppId
+                            }
+                        }
+                        .getOrNull()
+                if (restoredRule != null) selectedExistingRule.value = restoredRule
+            }
+            ToastUtils.show(getString(Res.string.ai_history_restored))
         }
     }
 
@@ -606,5 +769,9 @@ class AiRuleAssistantViewModel(
             mainVm.navigator.popFromFirst { it is AiRuleAssistantRoute }
         }
         mainVm.navigator.navigate(editorRoute, replaced = !route.fromEditor)
+    }
+
+    private companion object {
+        const val MAX_HISTORY_REASONING_CHARS = 20_000
     }
 }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +53,7 @@ import coil3.compose.rememberAsyncImagePainter
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.flow.StateFlow
 import li.gkd.app.ai.AiRuleScope
 import li.gkd.app.ai.AiValidationResult
 import li.gkd.app.app.AppInfoRepository
@@ -101,6 +104,8 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
     val existingRulesLoading by vm.existingRulesLoading.collectAsStateWithLifecycle()
     val existingRulesError by vm.existingRulesError.collectAsStateWithLifecycle()
     val selectedExistingRule by vm.selectedExistingRule.collectAsStateWithLifecycle()
+    val history by vm.history.collectAsStateWithLifecycle()
+    val historySheetVisible by vm.historySheetVisible.collectAsStateWithLifecycle()
     val catalog by AppInfoRepository.state.collectAsStateWithLifecycle()
     val appNames =
         remember(catalog.snapshot) { catalog.snapshot?.apps.orEmpty().mapValues { it.value.name } }
@@ -116,6 +121,13 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                         GkIcons.ArrowBack,
                         contentDescription = stringResource(Res.string.action_back),
                         onClick = mainVm.navigator::pop,
+                    )
+                },
+                actions = {
+                    GkIconButton(
+                        imageVector = GkIcons.History,
+                        contentDescription = stringResource(Res.string.ai_history_title),
+                        onClick = vm::openHistorySheet,
                     )
                 },
             )
@@ -497,6 +509,7 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                         CircularProgressIndicator(modifier = Modifier.height(24.dp).width(24.dp))
                     }
                 }
+                ThinkingProcessSection(thinkingFlow = vm.thinking, loading = loading)
             }
 
             if (errorMessage != null) {
@@ -614,6 +627,109 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
             onSelect = vm::selectExistingRule,
             onDismiss = vm::closeExistingRuleSheet,
         )
+    }
+
+    if (historySheetVisible) {
+        AiRuleHistorySheet(
+            items = history,
+            onSelect = vm::restoreHistoryItem,
+            onDelete = vm::deleteHistoryItem,
+            onDismiss = vm::closeHistorySheet,
+        )
+    }
+}
+
+@Composable
+private fun ThinkingProcessSection(
+    thinkingFlow: StateFlow<String>,
+    loading: Boolean,
+) {
+    // 单独订阅思考状态，流式刷新时只重组这一块
+    val thinking by thinkingFlow.collectAsStateWithLifecycle()
+    if (thinking.isBlank() && !loading) return
+    Spacer(modifier = Modifier.height(12.dp))
+    ThinkingProcessCard(thinking = thinking, loading = loading)
+}
+
+@Composable
+private fun ThinkingProcessCard(
+    thinking: String,
+    loading: Boolean,
+) {
+    // 流式输出时展开，生成结束后自动折叠
+    var expanded by remember { mutableStateOf(loading) }
+    LaunchedEffect(loading) { expanded = loading }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.itemPadding()) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { expanded = !expanded },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    GkIcons.Memory,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(Res.string.ai_thinking_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (loading) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(Res.string.ai_thinking_streaming),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                Icon(
+                    imageVector = if (expanded) GkIcons.ExpandLess else GkIcons.ExpandMore,
+                    contentDescription =
+                        stringResource(
+                            if (expanded) Res.string.ai_thinking_collapse
+                            else Res.string.ai_thinking_expand,
+                        ),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            if (expanded) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val scrollState = rememberScrollState()
+                LaunchedEffect(thinking) { scrollState.scrollTo(scrollState.maxValue) }
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 240.dp)
+                            .background(
+                                MaterialTheme.colorScheme.surfaceContainer,
+                                MaterialTheme.shapes.small,
+                            )
+                            .verticalScroll(scrollState)
+                            .padding(8.dp),
+                ) {
+                    Text(
+                        text =
+                            thinking.ifBlank {
+                                stringResource(Res.string.ai_thinking_waiting)
+                            },
+                        fontFamily = FontFamily.Monospace,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
