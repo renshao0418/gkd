@@ -1,6 +1,7 @@
 package li.gkd.app.ui.component
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ fun GkEditorLayout(
     saveEnabled: Boolean,
     onClose: () -> Unit,
     onSave: () -> Unit,
+    extraActions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     GkScaffold(
@@ -32,6 +34,7 @@ fun GkEditorLayout(
                     )
                 },
                 actions = {
+                    extraActions()
                     GkIconButton(
                         GkIcons.Check,
                         contentDescription = stringResource(Res.string.action_save),

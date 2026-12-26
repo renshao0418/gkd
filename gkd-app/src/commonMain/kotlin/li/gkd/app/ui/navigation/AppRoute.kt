@@ -150,10 +150,21 @@ data class UpsertRuleGroupRoute(
     val groupKey: Int? = null,
     val appId: String? = null,
     val forward: Boolean = false,
+    val initialDraft: String? = null,
 ) : AppRoute {
     override val transition
         get() = RouteTransition.Editor
 }
+
+@Serializable
+data class AiRuleAssistantRoute(
+    val subsId: Long,
+    val groupKey: Int? = null,
+    val appId: String? = null,
+    val forward: Boolean = false,
+    val currentRuleText: String? = null,
+    val fromEditor: Boolean = false,
+) : AppRoute
 
 @Serializable
 data class ImagePreviewItem(

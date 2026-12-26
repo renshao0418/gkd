@@ -1,0 +1,305 @@
+package li.gkd.app.ui.ai
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import li.gkd.app.ai.AiRuleScope
+import li.gkd.app.ai.AiValidationResult
+import li.gkd.app.resources.*
+import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.component.GkIconButton
+import li.gkd.app.ui.component.GkIcons
+import li.gkd.app.ui.component.GkOutlinedTextField
+import li.gkd.app.ui.component.GkPageBottomSpace
+import li.gkd.app.ui.component.GkScaffold
+import li.gkd.app.ui.component.GkTopAppBar
+import li.gkd.app.ui.navigation.AiRuleAssistantRoute
+import li.gkd.app.ui.style.itemPadding
+import li.gkd.app.ui.style.titleItemPadding
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
+    val mainVm = MainViewModel.requireCurrent()
+    val vm = viewModel { AiRuleAssistantViewModel(route) }
+    val config by vm.configForm.collectAsStateWithLifecycle()
+    val ruleScope by vm.ruleScope.collectAsStateWithLifecycle()
+    val requirement by vm.requirement.collectAsStateWithLifecycle()
+    val appId by vm.appId.collectAsStateWithLifecycle()
+    val snapshotText by vm.snapshotText.collectAsStateWithLifecycle()
+    val loading by vm.loading.collectAsStateWithLifecycle()
+    val generation by vm.generation.collectAsStateWithLifecycle()
+    val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
+
+    var configExpanded by remember { mutableStateOf(!config.isConfigured) }
+
+    GkScaffold(
+        topBar = {
+            GkTopAppBar(
+                title = { Text(stringResource(Res.string.ai_title)) },
+                navigationIcon = {
+                    GkIconButton(
+                        GkIcons.ArrowBack,
+                        contentDescription = stringResource(Res.string.action_back),
+                        onClick = mainVm.navigator::pop,
+                    )
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier =
+                Modifier
+                    .padding(padding)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState()),
+        ) {
+            Text(
+                text = stringResource(Res.string.ai_config_title),
+                modifier = Modifier.titleItemPadding(),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            TextButton(
+                onClick = { configExpanded = !configExpanded },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            ) {
+                Text(
+                    stringResource(
+                        if (configExpanded) Res.string.ai_config_collapse
+                        else Res.string.ai_config_expand,
+                    ),
+                )
+            }
+            if (configExpanded) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text(
+                        text = stringResource(Res.string.ai_config_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    GkOutlinedTextField(
+                        value = config.baseUrl,
+                        onValueChange = vm::setBaseUrl,
+                        label = { Text(stringResource(Res.string.ai_base_url)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    GkOutlinedTextField(
+                        value = config.apiKey,
+                        onValueChange = vm::setApiKey,
+                        label = { Text(stringResource(Res.string.ai_api_key)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    GkOutlinedTextField(
+                        value = config.model,
+                        onValueChange = vm::setModel,
+                        label = { Text(stringResource(Res.string.ai_model)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row {
+                        Button(onClick = vm::saveConfig) {
+                            Text(stringResource(Res.string.ai_save_config))
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(Res.string.ai_privacy_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(Res.string.ai_rule_request),
+                modifier = Modifier.titleItemPadding(),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = ruleScope == AiRuleScope.App,
+                        onClick = { vm.setScope(AiRuleScope.App) },
+                        label = { Text(stringResource(Res.string.ai_scope_app)) },
+                    )
+                    FilterChip(
+                        selected = ruleScope == AiRuleScope.Global,
+                        onClick = { vm.setScope(AiRuleScope.Global) },
+                        label = { Text(stringResource(Res.string.ai_scope_global)) },
+                    )
+                }
+                if (ruleScope == AiRuleScope.App) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    GkOutlinedTextField(
+                        value = appId,
+                        onValueChange = vm::setAppId,
+                        label = { Text(stringResource(Res.string.ai_app_id)) },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                GkOutlinedTextField(
+                    value = requirement,
+                    onValueChange = vm::setRequirement,
+                    label = { Text(stringResource(Res.string.ai_requirement)) },
+                    placeholder = { Text(stringResource(Res.string.ai_requirement_placeholder)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 3,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(Res.string.ai_snapshot_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                GkOutlinedTextField(
+                    value = snapshotText,
+                    onValueChange = vm::setSnapshotText,
+                    label = { Text(stringResource(Res.string.ai_snapshot)) },
+                    placeholder = { Text(stringResource(Res.string.ai_snapshot_placeholder)) },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 4,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Button(
+                        onClick = vm::generate,
+                        enabled =
+                            !loading &&
+                                config.isConfigured &&
+                                requirement.isNotBlank() &&
+                                (ruleScope != AiRuleScope.App || appId.isNotBlank()),
+                    ) {
+                        Text(stringResource(Res.string.ai_generate))
+                    }
+                    if (loading) {
+                        Spacer(modifier = Modifier.width(12.dp))
+                        CircularProgressIndicator(modifier = Modifier.height(24.dp).width(24.dp))
+                    }
+                }
+            }
+
+            if (errorMessage != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    Column(modifier = Modifier.itemPadding()) {
+                        Text(
+                            text = stringResource(Res.string.ai_error_title),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        TextButton(onClick = vm::dismissError) {
+                            Text(stringResource(Res.string.dialog_close))
+                        }
+                    }
+                }
+            }
+
+            if (generation != null) {
+                val result = generation ?: return@Column
+                Spacer(modifier = Modifier.height(12.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    Column(modifier = Modifier.itemPadding()) {
+                        val valid = result.validation is AiValidationResult.Valid
+                        Text(
+                            text =
+                                stringResource(
+                                    if (valid) Res.string.ai_result_valid
+                                    else Res.string.ai_result_invalid,
+                                ) +
+                                    if (result.repaired) " · ${stringResource(Res.string.ai_result_repaired)}"
+                                    else "",
+                            style = MaterialTheme.typography.titleSmall,
+                            color =
+                                if (valid) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.error,
+                        )
+                        if (result.validation is AiValidationResult.Invalid) {
+                            Text(
+                                text = result.validation.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        SelectionContainer {
+                            Text(
+                                text = result.text,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                                        .padding(8.dp),
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(Res.string.ai_apply_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedButton(onClick = vm::applyRule) {
+                            Text(stringResource(Res.string.ai_apply))
+                        }
+                    }
+                }
+            }
+            GkPageBottomSpace()
+        }
+    }
+}

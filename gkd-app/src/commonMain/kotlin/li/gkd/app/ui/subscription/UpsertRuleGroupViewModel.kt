@@ -35,7 +35,7 @@ class UpsertRuleGroupViewModel(
     val editorActions = EditorActionsState(scope)
 
     val draft: StateFlow<String?>
-        field = MutableStateFlow<String?>(null)
+        field = MutableStateFlow(route.initialDraft)
 
     fun setDraft(value: String) {
         beginEditing()

@@ -1,6 +1,7 @@
 package li.gkd.app.ui.navigation
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -18,6 +19,7 @@ fun GkEditor(
     navigator: AppNavigator,
     hideIme: () -> Boolean,
     actions: EditorActionsState,
+    extraActions: @Composable RowScope.() -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     val entry = remember { navigator.topEntry }
@@ -32,6 +34,13 @@ fun GkEditor(
         }
     }
     GkBackHandler(onBack = requestClose)
-    GkEditorLayout(editor.titleContent, editor.saveEnabled, requestClose, save, content)
+    GkEditorLayout(
+        title = editor.titleContent,
+        saveEnabled = editor.saveEnabled,
+        onClose = requestClose,
+        onSave = save,
+        extraActions = extraActions,
+        content = content,
+    )
     GkEditorDialogs(dialog, actions::dismissDialog, close)
 }

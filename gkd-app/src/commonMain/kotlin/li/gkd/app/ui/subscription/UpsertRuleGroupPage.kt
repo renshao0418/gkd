@@ -22,8 +22,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
+import li.gkd.app.ui.component.GkIconButton
+import li.gkd.app.ui.component.GkIcons
 import li.gkd.app.ui.component.GkSubscriptionPageContent
 import li.gkd.app.ui.component.autoFocus
+import li.gkd.app.ui.navigation.AiRuleAssistantRoute
 import li.gkd.app.ui.navigation.GkEditor
 import li.gkd.app.ui.navigation.UpsertRuleGroupRoute
 import li.gkd.app.ui.page.EditorSession
@@ -62,6 +65,24 @@ fun UpsertRuleGroupPage(
             navigator = mainVm.navigator,
             hideIme = host::hideIme,
             actions = vm.editorActions,
+            extraActions = {
+                GkIconButton(
+                    GkIcons.AutoMode,
+                    contentDescription = stringResource(Res.string.ai_editor_action),
+                    onClick = {
+                        mainVm.navigator.navigate(
+                            AiRuleAssistantRoute(
+                                subsId = route.subsId,
+                                groupKey = route.groupKey,
+                                appId = route.appId,
+                                forward = route.forward,
+                                currentRuleText = text.takeIf { it.isNotBlank() },
+                                fromEditor = true,
+                            ),
+                        )
+                    },
+                )
+            },
         ) { paddingValues ->
             val textColors =
                 TextFieldDefaults.colors(

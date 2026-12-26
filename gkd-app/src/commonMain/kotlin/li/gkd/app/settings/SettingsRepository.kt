@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import li.gkd.app.ai.AiRuleConfig
 import li.gkd.app.app.applicationScope
 import li.gkd.app.logging.LogUtils
 import li.gkd.app.matching.MatchInvalidationReason
@@ -333,6 +334,22 @@ object SettingsRepository {
         )
     }
 
+    private val aiRuleConfigValue by lazy {
+        PersistedValue(
+            filename = "ai_assistant.json",
+            storage = storage,
+            decode = { text ->
+                text?.let { json.decodeFromString<AiRuleConfig>(it) } ?: AiRuleConfig()
+            },
+            encode = { json.encodeToString(it) },
+            scope = scope,
+        )
+    }
+    val aiRuleConfig: StateFlow<AiRuleConfig>
+        get() = aiRuleConfigValue.state
+
+    suspend fun saveAiRuleConfig(config: AiRuleConfig) = aiRuleConfigValue.save { config }
+
     private val overlayPositionsValue by lazy {
         PersistedValue(
             filename = "overlay_position.json",
@@ -427,6 +444,7 @@ object SettingsRepository {
         blockA11yAppListValue.awaitPersistence()
         companionScopeAppListValue.awaitPersistence()
         overlayPositionsValue.awaitPersistence()
+        aiRuleConfigValue.awaitPersistence()
     }
 
     fun incrementActionCount() = actionCountValue.update { it + 1 }

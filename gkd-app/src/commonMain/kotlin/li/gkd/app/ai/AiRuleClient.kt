@@ -1,0 +1,251 @@
+package li.gkd.app.ai
+
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.header
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import li.gkd.app.network.NetworkClients
+import li.gkd.app.subscription.SubscriptionEditResult
+import li.gkd.app.subscription.SubscriptionInputParser
+
+private const val REQUEST_TIMEOUT_MS = 60_000L
+private const val MAX_SNAPSHOT_CHARS = 12_000
+private val json = Json { ignoreUnknownKeys = true }
+
+object AiRuleClient {
+    suspend fun generate(
+        config: AiRuleConfig,
+        input: AiRuleInput,
+    ): AiRuleGeneration {
+        require(config.isConfigured) { "AI service is not configured" }
+        require(input.requirement.isNotBlank()) { "Requirement is empty" }
+        val messages = buildMessages(input)
+        val first = extractRuleText(requestChat(config, messages))
+        val firstValidation = validate(first, input)
+        val firstError = (firstValidation as? AiValidationResult.Invalid)?.message ?: return AiRuleGeneration(first, AiValidationResult.Valid)
+        val repairMessages =
+            messages + listOf(
+                ChatMessage("assistant", first),
+                ChatMessage(
+                    "user",
+                    "上面的规则未通过 GKD 本地校验，错误为：$firstError\n" +
+                        "请只修正错误并重新输出完整的 JSON5 规则对象，不要输出其他内容",
+                ),
+            )
+        val repairedText = extractRuleText(requestChat(config, repairMessages))
+        return AiRuleGeneration(
+            text = repairedText,
+            validation = validate(repairedText, input),
+            repaired = true,
+        )
+    }
+
+    fun buildMessages(input: AiRuleInput): List<ChatMessage> {
+        val scopeInstruction =
+            if (input.scope == AiRuleScope.App) {
+                "生成【应用规则】：只输出一个规则组对象，包含 name、key(0)、rules，不要包含 id 或 groups 外层"
+            } else {
+                "生成【全局规则】：只输出一个规则组对象，包含 name、key(0)、matchAnyApp、rules；" +
+                    "如需限定应用可在组内使用 apps 字段"
+            }
+        val systemPrompt =
+            buildString {
+                append("你是 GKD（Android 自动点击）规则编写助手。")
+                append("必须只输出一个合法的 JSON5 规则对象，可放在 ```json5 代码块中，不要输出解释文字。\n\n")
+                append(scopeInstruction)
+                append("\n\n规则结构示例（应用规则）：\n")
+                append(
+                    """{
+  name: "跳过广告",
+  key: 0,
+  rules: [
+    {
+      name: "点击跳过按钮",
+      matches: ["[text='跳过']"],
+      action: "click"
+    }
+  ]
+}""",
+                )
+                append("\n\n常用规则字段：matches(选择器数组)、excludeMatches、anyMatches、")
+                append("action(\"click\"/\"back\"/\"swipe\"，默认 click)、actionCd(毫秒)、")
+                append("actionMaximum(次数)、activityIds、excludeActivityIds、preKeys、matchDelay。\n")
+                append("只在确有必要时添加限制字段，优先简洁。\n\n")
+                append("GKD 选择器语法：\n")
+                append("- 属性写法：[vid=\"...\"]、[id=\"...\"]、[text=\"...\"]、[text^=\"...\"]、")
+                append("[text*=\"...\"]、[text$=\"...\"]、[desc=\"...\"]、[name=\"...\"]、")
+                append("[clickable=true]、[visible=true]；正则用 [text~=\"...\"]\n")
+                append("- 关系组合（注意方向与 CSS 相反，最右侧是最终要点击的节点）：")
+                append("A > B 表示 A 是 B 的祖先；A < B 表示 A 是 B 的子节点；")
+                append("A + B 表示 A 在 B 之前（前一个兄弟）；A - B 表示 A 在 B 之后（后一个兄弟）；")
+                append("A >> B 表示 A 是 B 的任意祖先；A << B 表示 A 是 B 的任意后代\n")
+                append("- 优先使用快照中真实出现的 vid / text / desc 精确匹配，")
+                append("严禁编造快照中不存在的 vid、id 或文本\n")
+                append("- 若只有一个目标节点，单个属性选择器通常比长路径更稳定\n")
+                append("- 字符串中的反斜杠与引号按 JSON5 正确转义\n")
+            }
+        val userPrompt =
+            buildString {
+                append("需求：").append(input.requirement.trim()).append('\n')
+                if (input.appId != null) {
+                    append("目标应用包名：").append(input.appId)
+                    if (!input.appName.isNullOrBlank()) append("（").append(input.appName).append("）")
+                    append('\n')
+                }
+                if (!input.currentRuleText.isNullOrBlank()) {
+                    append("\n当前规则（请在此基础上按需求修改）：\n")
+                    append(input.currentRuleText.take(MAX_SNAPSHOT_CHARS))
+                    append('\n')
+                }
+                if (input.snapshotText.isNotBlank()) {
+                    append("\n界面快照节点信息（#id 为节点编号，parent= 为父节点编号，")
+                    append("每行是节点的真实属性，可从中提取 vid/text/desc/id）：\n")
+                    append(input.snapshotText.take(MAX_SNAPSHOT_CHARS))
+                    append('\n')
+                } else {
+                    append("\n未提供界面快照：请优先根据需求中的原文关键字编写，")
+                    append("不要猜测 vid 或控件 ID，并提醒用户用快照核对\n")
+                }
+            }
+        return listOf(
+            ChatMessage("system", systemPrompt),
+            ChatMessage("user", userPrompt),
+        )
+    }
+
+    suspend fun validate(
+        text: String,
+        input: AiRuleInput,
+    ): AiValidationResult {
+        val parsed =
+            when (val result = SubscriptionInputParser.parse(text)) {
+                is SubscriptionEditResult.Rejected ->
+                    return AiValidationResult.Invalid(result.errorMessage.resolve())
+                is SubscriptionEditResult.Success -> result.value
+            }
+        val checked =
+            when (input.scope) {
+                AiRuleScope.App -> parsed.parseAppGroups(input.appId.orEmpty())
+                AiRuleScope.Global -> parsed.parseGlobalGroup().map { listOf(it) }
+            }
+        return when (checked) {
+            is SubscriptionEditResult.Rejected ->
+                AiValidationResult.Invalid(checked.errorMessage.resolve())
+            is SubscriptionEditResult.Success -> AiValidationResult.Valid
+        }
+    }
+
+    fun extractRuleText(content: String): String {
+        val blocks = codeBlockRegex.findAll(content).mapNotNull { match ->
+            val body = match.groupValues[1].trim()
+            body.takeIf { it.contains('{') }
+        }.toList()
+        if (blocks.isNotEmpty()) return blocks.first()
+        val start = content.indexOf('{')
+        val end = content.lastIndexOf('}')
+        if (start >= 0 && end > start) return content.substring(start, end + 1).trim()
+        return content.trim()
+    }
+
+    private suspend fun requestChat(
+        config: AiRuleConfig,
+        messages: List<ChatMessage>,
+    ): String {
+        val endpoint =
+            config.baseUrl.trim().trimEnd('/').let { root ->
+                if (root.endsWith("/chat/completions")) root else "$root/chat/completions"
+            }
+        val body =
+            json.encodeToString(
+                ChatCompletionRequest(
+                    model = config.model.trim(),
+                    messages = messages,
+                    temperature = 0.2,
+                ),
+            )
+        val responseText =
+            withTimeout(REQUEST_TIMEOUT_MS) {
+                NetworkClients.client.post(endpoint) {
+                    bearerAuth(config.apiKey.trim())
+                    header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+                    setBody(body)
+                }.let { response ->
+                    val text = response.bodyAsText()
+                    if (!response.status.isSuccess()) {
+                        throw AiRuleException(extractApiError(text, response.status.value))
+                    }
+                    text
+                }
+            }
+        return parseChatContent(responseText)
+    }
+
+    fun parseChatContent(responseText: String): String {
+        val root =
+            runCatching { json.parseToJsonElement(responseText).jsonObject }
+                .getOrElse { throw AiRuleException("Invalid AI response") }
+        val choices = root["choices"] as? JsonArray
+        val first = choices?.firstOrNull() as? JsonObject
+        val message = first?.get("message") as? JsonObject
+        val content = message?.get("content") ?: first?.get("text")
+        return when (content) {
+            is JsonPrimitive -> content.content
+            is JsonArray ->
+                content.joinToString("") { part ->
+                    (part as? JsonObject)?.get("text")?.jsonPrimitive?.content.orEmpty()
+                }
+            else -> throw AiRuleException("AI response contains no text")
+        }
+    }
+
+    private fun extractApiError(
+        text: String,
+        status: Int,
+    ): String {
+        val detail =
+            runCatching {
+                val error = json.parseToJsonElement(text).jsonObject["error"]
+                when (error) {
+                    is JsonObject -> error["message"]?.jsonPrimitive?.content
+                    is JsonPrimitive -> error.content
+                    else -> null
+                }
+            }.getOrNull()
+        return buildString {
+            append("HTTP $status")
+            if (!detail.isNullOrBlank()) append(": ").append(detail.take(300))
+        }
+    }
+
+    private val codeBlockRegex = Regex("```[A-Za-z0-9_-]*\\s*([\\s\\S]*?)```")
+}
+
+class AiRuleException(message: String) : Exception(message)
+
+@Serializable
+data class ChatMessage(
+    val role: String,
+    val content: String,
+)
+
+@Serializable
+private data class ChatCompletionRequest(
+    val model: String,
+    val messages: List<ChatMessage>,
+    val temperature: Double,
+)

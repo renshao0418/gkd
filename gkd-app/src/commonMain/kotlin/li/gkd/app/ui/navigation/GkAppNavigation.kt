@@ -13,6 +13,7 @@ import li.gkd.app.ui.home.HomePage
 import li.gkd.app.ui.home.NotificationTextPage
 import li.gkd.app.ui.log.A11yEventLogPage
 import li.gkd.app.ui.log.ActivityLogPage
+import li.gkd.app.ui.ai.AiRuleAssistantPage
 import li.gkd.app.ui.log.MatchDebugPage
 import li.gkd.app.ui.settings.AboutPage
 import li.gkd.app.ui.settings.AdvancedPage
@@ -63,6 +64,7 @@ fun GkAppNavigation() {
                 is AppConfigRoute -> AppConfigPage(route)
                 is ActionLogRoute -> ActionLogPage(route)
                 is UpsertRuleGroupRoute -> UpsertRuleGroupPage(route)
+                is AiRuleAssistantRoute -> AiRuleAssistantPage(route)
                 is CategoryEditorRoute -> CategoryEditorPage(route)
                 is SnapshotPreviewRoute -> SnapshotPreviewPage(route)
                 is WebViewRoute -> WebViewPage(route)

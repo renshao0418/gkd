@@ -29,6 +29,7 @@ import li.gkd.app.ui.component.GkTopAppBar
 import li.gkd.app.ui.component.gkTopAppBarScroll
 import li.gkd.app.ui.component.rememberColumnScrollState
 import li.gkd.app.ui.navigation.AboutRoute
+import li.gkd.app.ui.navigation.AiRuleAssistantRoute
 import li.gkd.app.ui.navigation.ActionToastRoute
 import li.gkd.app.ui.navigation.AdvancedPageRoute
 import li.gkd.app.ui.navigation.BlockA11yAppListRoute
@@ -42,6 +43,7 @@ import li.gkd.app.ui.page.GkBackupDialogs
 import li.gkd.app.ui.platform.LocalUiHost
 import li.gkd.app.ui.share.launchUi
 import li.gkd.app.ui.style.titleItemPadding
+import li.gkd.db.SubscriptionIds
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -98,6 +100,16 @@ fun settingsPage(
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                GkSettingItem(
+                    title = stringResource(Res.string.ai_settings_entry),
+                    subtitle = stringResource(Res.string.ai_settings_subtitle),
+                    onClick = {
+                        mainVm.navigator.navigate(
+                            AiRuleAssistantRoute(subsId = SubscriptionIds.LOCAL),
+                        )
+                    },
+                )
+
                 GkSettingItem(
                     title = stringResource(Res.string.action_toast),
                     subtitle =
