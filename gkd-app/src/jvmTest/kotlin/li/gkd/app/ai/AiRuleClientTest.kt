@@ -5,6 +5,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 class AiRuleClientTest {
     @Test
@@ -87,5 +91,46 @@ class AiRuleClientTest {
         assertFailsWith<AiRuleException> {
             AiRuleClient.parseChatContent("""{"choices":[]}""")
         }
+    }
+
+    @Test
+    fun parseModelsResponseSortsAndDeduplicatesIds() {
+        val response =
+            """{"object":"list","data":[{"id":"gpt-4o-mini"},{"id":"deepseek-chat"},{"id":"gpt-4o-mini"}]}"""
+        assertEquals(
+            listOf("deepseek-chat", "gpt-4o-mini"),
+            AiRuleClient.parseModelsResponse(response),
+        )
+        assertEquals(emptyList<String>(), AiRuleClient.parseModelsResponse("""{"data":[]}"""))
+        assertFailsWith<AiRuleException> {
+            AiRuleClient.parseModelsResponse("not json")
+        }
+    }
+
+    @Test
+    fun toWireMessagesUsesMultimodalContentWhenScreenshotPresent() {
+        val dataUrl = "data:image/jpeg;base64,/9j/4AAQ"
+        val messages =
+            AiRuleClient.buildMessages(
+                AiRuleInput(
+                    requirement = "",
+                    scope = AiRuleScope.App,
+                    appId = "com.example.app",
+                    screenshotDataUrl = dataUrl,
+                ),
+            )
+        assertTrue(messages[1].content.contains("根据提供的截图或界面快照"))
+        assertTrue(messages[1].imageDataUrls.contains(dataUrl))
+        val wire = AiRuleClient.toWireMessages(messages)
+        assertEquals(2, wire.size)
+        assertTrue(wire[0]["content"] is JsonPrimitive)
+        val parts = wire[1]["content"] as JsonArray
+        assertEquals(2, parts.size)
+        assertEquals("text", parts[0].jsonObject["type"]?.jsonPrimitive?.content)
+        assertEquals("image_url", parts[1].jsonObject["type"]?.jsonPrimitive?.content)
+        assertEquals(
+            dataUrl,
+            parts[1].jsonObject["image_url"]?.jsonObject?.get("url")?.jsonPrimitive?.content,
+        )
     }
 }

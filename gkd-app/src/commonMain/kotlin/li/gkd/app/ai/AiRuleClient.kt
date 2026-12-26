@@ -1,6 +1,7 @@
 package li.gkd.app.ai
 
 import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -24,6 +25,7 @@ import li.gkd.app.subscription.SubscriptionEditResult
 import li.gkd.app.subscription.SubscriptionInputParser
 
 private const val REQUEST_TIMEOUT_MS = 60_000L
+private const val MODELS_TIMEOUT_MS = 20_000L
 private const val MAX_SNAPSHOT_CHARS = 12_000
 private val json = Json { ignoreUnknownKeys = true }
 
@@ -33,7 +35,7 @@ object AiRuleClient {
         input: AiRuleInput,
     ): AiRuleGeneration {
         require(config.isConfigured) { "AI service is not configured" }
-        require(input.requirement.isNotBlank()) { "Requirement is empty" }
+        require(input.hasContent) { "Requirement, snapshot or screenshot is required" }
         val messages = buildMessages(input)
         val first = extractRuleText(requestChat(config, messages))
         val firstValidation = validate(first, input)
@@ -53,6 +55,38 @@ object AiRuleClient {
             validation = validate(repairedText, input),
             repaired = true,
         )
+    }
+
+    suspend fun fetchModels(config: AiRuleConfig): List<String> {
+        require(config.baseUrl.isNotBlank()) { "API base URL is empty" }
+        val endpoint =
+            config.baseUrl.trim().trimEnd('/').let { root ->
+                if (root.endsWith("/models")) root else "$root/models"
+            }
+        val responseText =
+            withTimeout(MODELS_TIMEOUT_MS) {
+                NetworkClients.client.get(endpoint) {
+                    if (config.apiKey.isNotBlank()) bearerAuth(config.apiKey.trim())
+                    header(HttpHeaders.Accept, ContentType.Application.Json.toString())
+                }.let { response ->
+                    val text = response.bodyAsText()
+                    if (!response.status.isSuccess()) {
+                        throw AiRuleException(extractApiError(text, response.status.value))
+                    }
+                    text
+                }
+            }
+        return parseModelsResponse(responseText)
+    }
+
+    fun parseModelsResponse(responseText: String): List<String> {
+        val root =
+            runCatching { json.parseToJsonElement(responseText).jsonObject }
+                .getOrElse { throw AiRuleException("Invalid models response") }
+        val data = root["data"] as? JsonArray ?: return emptyList()
+        return data.mapNotNull { item ->
+            (item as? JsonObject)?.get("id")?.jsonPrimitive?.content?.trim()?.takeIf { it.isNotEmpty() }
+        }.distinct().sorted()
     }
 
     fun buildMessages(input: AiRuleInput): List<ChatMessage> {
@@ -101,7 +135,11 @@ object AiRuleClient {
             }
         val userPrompt =
             buildString {
-                append("需求：").append(input.requirement.trim()).append('\n')
+                if (input.requirement.isNotBlank()) {
+                    append("需求：").append(input.requirement.trim()).append('\n')
+                } else {
+                    append("需求：根据提供的截图或界面快照，自动点击广告的跳过/关闭按钮\n")
+                }
                 if (input.appId != null) {
                     append("目标应用包名：").append(input.appId)
                     if (!input.appName.isNullOrBlank()) append("（").append(input.appName).append("）")
@@ -117,16 +155,58 @@ object AiRuleClient {
                     append("每行是节点的真实属性，可从中提取 vid/text/desc/id）：\n")
                     append(input.snapshotText.take(MAX_SNAPSHOT_CHARS))
                     append('\n')
-                } else {
-                    append("\n未提供界面快照：请优先根据需求中的原文关键字编写，")
+                }
+                if (input.screenshotDataUrl != null) {
+                    append("\n已附上界面截图。请结合截图中的文字、按钮和布局判断要点击的目标；")
+                    append("截图只能帮助理解界面，不能凭画面猜测 vid 或资源 id，")
+                    append("优先使用截图里可读到的文字（text）或内容描述（desc）编写选择器。\n")
+                } else if (input.snapshotText.isBlank()) {
+                    append("\n未提供界面快照或截图：请优先根据需求中的原文关键字编写，")
                     append("不要猜测 vid 或控件 ID，并提醒用户用快照核对\n")
                 }
             }
         return listOf(
             ChatMessage("system", systemPrompt),
-            ChatMessage("user", userPrompt),
+            ChatMessage("user", userPrompt, imageDataUrls = listOfNotNull(input.screenshotDataUrl)),
         )
     }
+
+    fun toWireMessages(messages: List<ChatMessage>): List<JsonObject> =
+        messages.map { message ->
+            val content: JsonElement =
+                if (message.imageDataUrls.isEmpty()) {
+                    JsonPrimitive(message.content)
+                } else {
+                    JsonArray(
+                        buildList {
+                            add(
+                                JsonObject(
+                                    mapOf(
+                                        "type" to JsonPrimitive("text"),
+                                        "text" to JsonPrimitive(message.content),
+                                    ),
+                                ),
+                            )
+                            message.imageDataUrls.forEach { url ->
+                                add(
+                                    JsonObject(
+                                        mapOf(
+                                            "type" to JsonPrimitive("image_url"),
+                                            "image_url" to JsonObject(mapOf("url" to JsonPrimitive(url))),
+                                        ),
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+            JsonObject(
+                mapOf(
+                    "role" to JsonPrimitive(message.role),
+                    "content" to content,
+                ),
+            )
+        }
 
     suspend fun validate(
         text: String,
@@ -174,7 +254,7 @@ object AiRuleClient {
             json.encodeToString(
                 ChatCompletionRequest(
                     model = config.model.trim(),
-                    messages = messages,
+                    messages = toWireMessages(messages),
                     temperature = 0.2,
                 ),
             )
@@ -237,15 +317,15 @@ object AiRuleClient {
 
 class AiRuleException(message: String) : Exception(message)
 
-@Serializable
 data class ChatMessage(
     val role: String,
     val content: String,
+    val imageDataUrls: List<String> = emptyList(),
 )
 
 @Serializable
 private data class ChatCompletionRequest(
     val model: String,
-    val messages: List<ChatMessage>,
+    val messages: List<JsonObject>,
     val temperature: Double,
 )

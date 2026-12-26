@@ -1,6 +1,8 @@
 package li.gkd.app.ui.ai
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -9,19 +11,27 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -29,10 +39,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.rememberAsyncImagePainter
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import androidx.lifecycle.viewmodel.compose.viewModel
 import li.gkd.app.ai.AiRuleScope
 import li.gkd.app.ai.AiValidationResult
@@ -40,6 +56,7 @@ import li.gkd.app.resources.*
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.component.GkIconButton
 import li.gkd.app.ui.component.GkIcons
+import li.gkd.app.ui.component.GkModalBottomSheet
 import li.gkd.app.ui.component.GkOutlinedTextField
 import li.gkd.app.ui.component.GkPageBottomSpace
 import li.gkd.app.ui.component.GkScaffold
@@ -58,9 +75,15 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
     val requirement by vm.requirement.collectAsStateWithLifecycle()
     val appId by vm.appId.collectAsStateWithLifecycle()
     val snapshotText by vm.snapshotText.collectAsStateWithLifecycle()
+    val screenshot by vm.screenshot.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val generation by vm.generation.collectAsStateWithLifecycle()
     val errorMessage by vm.errorMessage.collectAsStateWithLifecycle()
+    val modelSheetVisible by vm.modelSheetVisible.collectAsStateWithLifecycle()
+    val models by vm.models.collectAsStateWithLifecycle()
+    val modelLoading by vm.modelLoading.collectAsStateWithLifecycle()
+    val modelError by vm.modelError.collectAsStateWithLifecycle()
+    val modelsLoaded by vm.modelsLoaded.collectAsStateWithLifecycle()
 
     var configExpanded by remember { mutableStateOf(!config.isConfigured) }
 
@@ -129,12 +152,25 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                     Spacer(modifier = Modifier.height(8.dp))
                     GkOutlinedTextField(
                         value = config.model,
-                        onValueChange = vm::setModel,
+                        onValueChange = {},
                         label = { Text(stringResource(Res.string.ai_model)) },
-                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text(stringResource(Res.string.ai_select_model)) },
+                        modifier = Modifier.fillMaxWidth().clickable { vm.openModelSheet() },
+                        readOnly = true,
                         singleLine = true,
+                        trailingIcon = {
+                            GkIconButton(
+                                GkIcons.KeyboardArrowRight,
+                                contentDescription = stringResource(Res.string.ai_select_model),
+                                onClick = { vm.openModelSheet() },
+                            )
+                        },
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TextButton(onClick = { vm.openModelSheet(refresh = true) }) {
+                        Text(stringResource(Res.string.ai_refresh_models))
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                     Row {
                         Button(onClick = vm::saveConfig) {
                             Text(stringResource(Res.string.ai_save_config))
@@ -191,6 +227,66 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
+                    text = stringResource(Res.string.ai_input_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = vm::pickScreenshot,
+                        enabled = !loading,
+                    ) {
+                        Icon(
+                            GkIcons.AddPhotoAlternate,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(Res.string.ai_pick_screenshot))
+                    }
+                    val shot = screenshot
+                    if (shot != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${shot.fileName} (${shot.sizeBytes / 1024} KB)",
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        GkIconButton(
+                            GkIcons.Close,
+                            contentDescription = stringResource(Res.string.ai_remove_screenshot),
+                            onClick = vm::clearScreenshot,
+                        )
+                    }
+                }
+                val shot = screenshot
+                if (shot != null) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Image(
+                        painter =
+                            rememberAsyncImagePainter(
+                                model =
+                                    ImageRequest
+                                        .Builder(shot.dataUrl)
+                                        .memoryCachePolicy(CachePolicy.DISABLED)
+                                        .diskCachePolicy(CachePolicy.DISABLED)
+                                        .build(),
+                            ),
+                        contentDescription = shot.fileName,
+                        contentScale = ContentScale.Fit,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                    )
+                }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
                     text = stringResource(Res.string.ai_snapshot_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -211,7 +307,7 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                         enabled =
                             !loading &&
                                 config.isConfigured &&
-                                requirement.isNotBlank() &&
+                                (requirement.isNotBlank() || snapshotText.isNotBlank() || screenshot != null) &&
                                 (ruleScope != AiRuleScope.App || appId.isNotBlank()),
                     ) {
                         Text(stringResource(Res.string.ai_generate))
@@ -301,5 +397,164 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
             }
             GkPageBottomSpace()
         }
+    }
+
+    if (modelSheetVisible) {
+        AiModelSheet(
+            models = models,
+            selected = config.model,
+            loading = modelLoading,
+            error = modelError,
+            loaded = modelsLoaded,
+            onSelect = vm::selectModel,
+            onRefresh = { vm.openModelSheet(refresh = true) },
+            onDismiss = vm::closeModelSheet,
+        )
+    }
+}
+
+@Composable
+private fun AiModelSheet(
+    models: List<String>,
+    selected: String,
+    loading: Boolean,
+    error: String?,
+    loaded: Boolean,
+    onSelect: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val filtered =
+        remember(models, query) {
+            val q = query.trim()
+            if (q.isEmpty()) models else models.filter { it.contains(q, ignoreCase = true) }
+        }
+    GkModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                GkIcons.NetworkNode,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(modifier = Modifier.width(10.dp))
+            Text(
+                text = stringResource(Res.string.ai_select_model),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(modifier = Modifier.weight(1f))
+            if (loaded) {
+                Text(
+                    text = models.size.toString(),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(12.dp))
+        GkOutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            placeholder = { Text(stringResource(Res.string.ai_search_model)) },
+            leadingIcon = {
+                Icon(Icons.Default.Search, contentDescription = null)
+            },
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+            singleLine = true,
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        when {
+            loading -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Text(stringResource(Res.string.ai_models_loading))
+                }
+            }
+            error != null -> {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+                    Text(
+                        text = error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    TextButton(onClick = onRefresh) {
+                        Text(stringResource(Res.string.ai_refresh_models))
+                    }
+                }
+            }
+            filtered.isEmpty() -> {
+                Text(
+                    text = stringResource(Res.string.ai_no_models),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                )
+            }
+            else -> {
+                LazyColumn(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 460.dp),
+                ) {
+                    items(filtered, key = { it }) { model ->
+                        val isSelected = model == selected
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelect(model) }
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                                        else Color.Transparent,
+                                    )
+                                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                GkIcons.NetworkNode,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                                tint =
+                                    if (isSelected) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = model,
+                                style = MaterialTheme.typography.bodyLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isSelected) {
+                                Icon(
+                                    GkIcons.CheckCircle,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        GkPageBottomSpace()
     }
 }

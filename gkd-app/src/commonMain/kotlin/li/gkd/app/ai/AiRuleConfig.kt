@@ -22,14 +22,24 @@ enum class AiRuleScope {
     Global,
 }
 
+data class AiScreenshot(
+    val dataUrl: String,
+    val fileName: String,
+    val sizeBytes: Long,
+)
+
 data class AiRuleInput(
     val requirement: String,
     val scope: AiRuleScope,
     val appId: String? = null,
     val appName: String? = null,
     val snapshotText: String = "",
+    val screenshotDataUrl: String? = null,
     val currentRuleText: String? = null,
-)
+) {
+    val hasContent: Boolean
+        get() = requirement.isNotBlank() || snapshotText.isNotBlank() || screenshotDataUrl != null
+}
 
 sealed interface AiValidationResult {
     data object Valid : AiValidationResult
@@ -42,3 +52,5 @@ data class AiRuleGeneration(
     val validation: AiValidationResult,
     val repaired: Boolean = false,
 )
+
+expect suspend fun pickAiScreenshot(): AiScreenshot?

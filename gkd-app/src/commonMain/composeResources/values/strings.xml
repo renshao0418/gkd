@@ -1266,4 +1266,13 @@
     <string name="ai_result_repaired">Auto-fixed once</string>
     <string name="ai_apply">Open in rule editor</string>
     <string name="ai_apply_hint">Review and save the generated rule in the editor</string>
+    <string name="ai_select_model">Select model</string>
+    <string name="ai_search_model">Search models</string>
+    <string name="ai_refresh_models">Refresh model list</string>
+    <string name="ai_models_loading">Loading models…</string>
+    <string name="ai_no_models">No models available</string>
+    <string name="ai_input_hint">A screenshot alone is enough to generate a rule; adding snapshot nodes makes it more accurate</string>
+    <string name="ai_pick_screenshot">Upload screenshot</string>
+    <string name="ai_remove_screenshot">Remove screenshot</string>
+    <string name="ai_input_required">Describe the requirement or upload a screenshot</string>
 </resources>

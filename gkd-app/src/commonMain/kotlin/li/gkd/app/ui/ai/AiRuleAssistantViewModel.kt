@@ -9,6 +9,8 @@ import li.gkd.app.ai.AiRuleConfig
 import li.gkd.app.ai.AiRuleGeneration
 import li.gkd.app.ai.AiRuleInput
 import li.gkd.app.ai.AiRuleScope
+import li.gkd.app.ai.AiScreenshot
+import li.gkd.app.ai.pickAiScreenshot
 import li.gkd.app.app.AppInfoRepository
 import li.gkd.app.resources.*
 import li.gkd.app.settings.SettingsRepository
@@ -41,6 +43,9 @@ class AiRuleAssistantViewModel(
     val snapshotText: StateFlow<String>
         field = MutableStateFlow("")
 
+    val screenshot: StateFlow<AiScreenshot?>
+        field = MutableStateFlow(null)
+
     val loading: StateFlow<Boolean>
         field = MutableStateFlow(false)
 
@@ -49,6 +54,21 @@ class AiRuleAssistantViewModel(
 
     val errorMessage: StateFlow<String?>
         field = MutableStateFlow(null)
+
+    val models: StateFlow<List<String>>
+        field = MutableStateFlow(emptyList())
+
+    val modelsLoaded: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val modelLoading: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val modelError: StateFlow<String?>
+        field = MutableStateFlow(null)
+
+    val modelSheetVisible: StateFlow<Boolean>
+        field = MutableStateFlow(false)
 
     fun setBaseUrl(value: String) {
         configForm.value = configForm.value.copy(baseUrl = value)
@@ -64,13 +84,50 @@ class AiRuleAssistantViewModel(
 
     fun saveConfig() {
         scope.launch {
-            val config = configForm.value.copy(
-                baseUrl = configForm.value.baseUrl.trim().ifBlank { AiRuleConfig.DEFAULT_BASE_URL },
-                apiKey = configForm.value.apiKey.trim(),
-                model = configForm.value.model.trim().ifBlank { AiRuleConfig.DEFAULT_MODEL },
-            )
-            configForm.value = config
-            SettingsRepository.saveAiRuleConfig(config)
+            persistConfig()
+            ToastUtils.show(getString(Res.string.ai_config_saved))
+        }
+    }
+
+    private suspend fun persistConfig() {
+        val config = configForm.value.copy(
+            baseUrl = configForm.value.baseUrl.trim().ifBlank { AiRuleConfig.DEFAULT_BASE_URL },
+            apiKey = configForm.value.apiKey.trim(),
+            model = configForm.value.model.trim().ifBlank { AiRuleConfig.DEFAULT_MODEL },
+        )
+        configForm.value = config
+        SettingsRepository.saveAiRuleConfig(config)
+    }
+
+    fun openModelSheet(refresh: Boolean = false) {
+        modelSheetVisible.value = true
+        if (modelsLoaded.value && !refresh) return
+        if (modelLoading.value) return
+        scope.launch {
+            modelLoading.value = true
+            modelError.value = null
+            try {
+                models.value = AiRuleClient.fetchModels(configForm.value)
+                modelsLoaded.value = true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                modelError.value = e.message?.take(300) ?: e::class.simpleName.orEmpty()
+            } finally {
+                modelLoading.value = false
+            }
+        }
+    }
+
+    fun closeModelSheet() {
+        modelSheetVisible.value = false
+    }
+
+    fun selectModel(value: String) {
+        setModel(value)
+        closeModelSheet()
+        scope.launch {
+            persistConfig()
             ToastUtils.show(getString(Res.string.ai_config_saved))
         }
     }
@@ -94,6 +151,23 @@ class AiRuleAssistantViewModel(
         snapshotText.value = value
     }
 
+    fun pickScreenshot() {
+        if (loading.value) return
+        scope.launch {
+            try {
+                screenshot.value = pickAiScreenshot()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorMessage.value = e.message?.take(400) ?: e::class.simpleName.orEmpty()
+            }
+        }
+    }
+
+    fun clearScreenshot() {
+        screenshot.value = null
+    }
+
     fun dismissError() {
         errorMessage.value = null
     }
@@ -111,8 +185,10 @@ class AiRuleAssistantViewModel(
                     return@launch
                 }
                 val requirementText = requirement.value.trim()
-                if (requirementText.isBlank()) {
-                    errorMessage.value = getString(Res.string.ai_requirement_required)
+                val snapshot = snapshotText.value.trim()
+                val image = screenshot.value
+                if (requirementText.isEmpty() && snapshot.isEmpty() && image == null) {
+                    errorMessage.value = getString(Res.string.ai_input_required)
                     return@launch
                 }
                 val currentScope = ruleScope.value
@@ -127,7 +203,8 @@ class AiRuleAssistantViewModel(
                         scope = currentScope,
                         appId = targetAppId,
                         appName = targetAppId?.let { AppInfoRepository.snapshot?.apps?.get(it)?.name },
-                        snapshotText = snapshotText.value.trim(),
+                        snapshotText = snapshot,
+                        screenshotDataUrl = image?.dataUrl,
                         currentRuleText = route.currentRuleText,
                     )
                 generation.value = AiRuleClient.generate(config, input)
