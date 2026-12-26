@@ -1246,7 +1246,7 @@
     <string name="ai_model">Model</string>
     <string name="ai_save_config">Save config</string>
     <string name="ai_config_saved">AI config saved</string>
-    <string name="ai_privacy_note">The app name and snapshot nodes you enter are sent only to the AI service you configure. The API key stays on this device and is excluded from backups</string>
+    <string name="ai_privacy_note">The app name, rule content and snapshot nodes you enter are sent only to the AI service you configure. The API key stays on this device and is excluded from backups</string>
     <string name="ai_rule_request">Describe the rule</string>
     <string name="ai_scope_app">App rule</string>
     <string name="ai_scope_global">Global rule</string>
@@ -1284,4 +1284,19 @@
     <string name="ai_snapshot_read_failed">Failed to read snapshot</string>
     <string name="ai_snapshot_empty">This snapshot contains no usable nodes</string>
     <string name="ai_snapshot_loaded">Snapshot loaded: %1$s</string>
+    <string name="ai_existing_rule_title">Edit an existing rule (optional)</string>
+    <string name="ai_existing_rule_hint">Choose a saved rule, or paste rule JSON5 below; AI will modify it based on your request</string>
+    <string name="ai_pick_existing_rule">Choose saved rule</string>
+    <string name="ai_existing_rule_current">Rule from current editor</string>
+    <string name="ai_existing_rule_selected">Selected: %1$s</string>
+    <string name="ai_current_rule_label">Current rule (JSON5)</string>
+    <string name="ai_current_rule_placeholder">Choose a saved rule, or paste rule JSON5 here</string>
+    <string name="ai_existing_rule_sheet_title">Choose a saved rule</string>
+    <string name="ai_existing_rule_search">Search rule, app, or subscription</string>
+    <string name="ai_existing_rules_loading">Loading saved rules…</string>
+    <string name="ai_existing_rules_empty">No saved rules yet</string>
+    <string name="ai_refresh_rules">Refresh rule list</string>
+    <string name="ai_existing_rule_rule_count">%1$s rules</string>
+    <string name="ai_existing_rule_missing">That rule no longer exists. Choose another one</string>
+    <string name="ai_existing_rule_load_failed">Failed to load saved rule</string>
 </resources>

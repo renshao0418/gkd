@@ -1239,7 +1239,7 @@
     <string name="ai_model">模型名称</string>
     <string name="ai_save_config">保存配置</string>
     <string name="ai_config_saved">AI 配置已保存</string>
-    <string name="ai_privacy_note">填写的应用名与快照节点仅发送给你配置的 AI 服务；API Key 只保存在本机，不会随备份导出</string>
+    <string name="ai_privacy_note">填写的应用名、规则内容与快照节点仅发送给你配置的 AI 服务；API Key 只保存在本机，不会随备份导出</string>
     <string name="ai_rule_request">描述你想要的规则</string>
     <string name="ai_scope_app">应用规则</string>
     <string name="ai_scope_global">全局规则</string>
@@ -1277,4 +1277,19 @@
     <string name="ai_snapshot_read_failed">读取快照失败</string>
     <string name="ai_snapshot_empty">快照中没有可用的节点</string>
     <string name="ai_snapshot_loaded">已读取快照：%1$s</string>
+    <string name="ai_existing_rule_title">修改已有规则（可选）</string>
+    <string name="ai_existing_rule_hint">选择一条已保存的规则，或把规则 JSON5 粘贴到下方，AI 会按你的要求修改它</string>
+    <string name="ai_pick_existing_rule">选择已有规则</string>
+    <string name="ai_existing_rule_current">当前编辑页规则</string>
+    <string name="ai_existing_rule_selected">已选：%1$s</string>
+    <string name="ai_current_rule_label">当前规则（JSON5）</string>
+    <string name="ai_current_rule_placeholder">选择已有规则，或直接粘贴规则 JSON5</string>
+    <string name="ai_existing_rule_sheet_title">选择已有规则</string>
+    <string name="ai_existing_rule_search">搜索规则名、应用或订阅</string>
+    <string name="ai_existing_rules_loading">正在加载已有规则…</string>
+    <string name="ai_existing_rules_empty">暂无已保存的规则</string>
+    <string name="ai_refresh_rules">刷新规则列表</string>
+    <string name="ai_existing_rule_rule_count">%1$s 条规则</string>
+    <string name="ai_existing_rule_missing">该规则已不存在，请重新选择</string>
+    <string name="ai_existing_rule_load_failed">读取已有规则失败</string>
 </resources>

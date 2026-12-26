@@ -22,6 +22,8 @@ import li.gkd.app.model.ComplexSnapshot
 import li.gkd.app.resources.*
 import li.gkd.app.settings.SettingsRepository
 import li.gkd.app.snapshot.SnapshotStore
+import li.gkd.app.subscription.RawSubscription
+import li.gkd.app.subscription.SubscriptionRepository
 import li.gkd.app.time.format
 import li.gkd.app.ui.MainViewModel
 import li.gkd.app.ui.navigation.AiRuleAssistantRoute
@@ -37,7 +39,11 @@ class AiRuleAssistantViewModel(
 ) : BaseViewModel() {
     private val initialConfig = SettingsRepository.aiRuleConfig.value
     private val initialScope =
-        if (route.fromEditor && route.appId == null) AiRuleScope.Global else AiRuleScope.App
+        if (route.appId == null && (route.fromEditor || route.groupKey != null)) {
+            AiRuleScope.Global
+        } else {
+            AiRuleScope.App
+        }
 
     val configForm: StateFlow<AiRuleConfig>
         field = MutableStateFlow(initialConfig)
@@ -99,8 +105,27 @@ class AiRuleAssistantViewModel(
     val selectedSnapshot: StateFlow<Snapshot?>
         field = MutableStateFlow(null)
 
+    val currentRuleText: StateFlow<String?>
+        field = MutableStateFlow(route.currentRuleText)
+
+    val existingRuleSheetVisible: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val existingRules: StateFlow<List<AiExistingRule>>
+        field = MutableStateFlow(emptyList())
+
+    val existingRulesLoading: StateFlow<Boolean>
+        field = MutableStateFlow(false)
+
+    val existingRulesError: StateFlow<String?>
+        field = MutableStateFlow(null)
+
+    val selectedExistingRule: StateFlow<AiExistingRule?>
+        field = MutableStateFlow(null)
+
     private var snapshotListJob: Job? = null
     private var snapshotLoadJob: Job? = null
+    private var existingRulesJob: Job? = null
 
     fun setBaseUrl(value: String) {
         configForm.value = configForm.value.copy(baseUrl = value)
@@ -232,7 +257,13 @@ class AiRuleAssistantViewModel(
                 snapshotText.value = nodeText
                 screenshot.value = image
                 selectedSnapshot.value = snapshot
-                if (snapshot.appId.isNotBlank()) appId.value = snapshot.appId
+                if (
+                    snapshot.appId.isNotBlank() &&
+                        selectedExistingRule.value == null &&
+                        route.groupKey == null
+                ) {
+                    appId.value = snapshot.appId
+                }
                 generation.value = null
             } catch (e: CancellationException) {
                 throw e
@@ -247,10 +278,92 @@ class AiRuleAssistantViewModel(
         }
     }
 
+    fun openExistingRuleSheet() {
+        existingRuleSheetVisible.value = true
+        loadExistingRules()
+    }
+
+    fun closeExistingRuleSheet() {
+        existingRuleSheetVisible.value = false
+    }
+
+    fun refreshExistingRules() {
+        loadExistingRules()
+    }
+
+    private fun loadExistingRules() {
+        existingRulesJob?.cancel()
+        existingRulesJob = scope.launch {
+            existingRulesLoading.value = true
+            existingRulesError.value = null
+            try {
+                val snapshot = SubscriptionRepository.awaitSnapshot()
+                val appNames =
+                    AppInfoRepository.snapshot?.apps.orEmpty().mapValues { it.value.name }
+                existingRules.value = buildAiExistingRules(snapshot, appNames)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                existingRulesError.value =
+                    e.message?.take(300) ?: e::class.simpleName.orEmpty()
+            } finally {
+                existingRulesLoading.value = false
+            }
+        }
+    }
+
+    fun selectExistingRule(rule: AiExistingRule) {
+        closeExistingRuleSheet()
+        scope.launch {
+            try {
+                val snapshot = SubscriptionRepository.awaitSnapshot()
+                val subscription = snapshot.subscriptions[rule.subsId]
+                val group: RawSubscription.RawGroupProps? =
+                    if (subscription == null) {
+                        null
+                    } else if (rule.appId == null) {
+                        subscription.globalGroups.find { it.key == rule.groupKey }
+                    } else {
+                        subscription.apps
+                            .find { it.id == rule.appId }
+                            ?.groups
+                            ?.find { it.key == rule.groupKey }
+                    }
+                if (group == null) {
+                    errorMessage.value = getString(Res.string.ai_existing_rule_missing)
+                    return@launch
+                }
+                currentRuleText.value = withContext(Dispatchers.Default) { group.cacheStr }
+                selectedExistingRule.value = rule
+                ruleScope.value = if (rule.isGlobal) AiRuleScope.Global else AiRuleScope.App
+                appId.value = rule.appId.orEmpty()
+                generation.value = null
+                errorMessage.value = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errorMessage.value =
+                    getString(Res.string.ai_existing_rule_load_failed) +
+                        ": " +
+                        (e.message?.take(300) ?: e::class.simpleName.orEmpty())
+            }
+        }
+    }
+
+    fun setCurrentRuleText(value: String) {
+        currentRuleText.value = value
+        generation.value = null
+        errorMessage.value = null
+    }
+
     fun setScope(value: AiRuleScope) {
         ruleScope.value = value
         generation.value = null
         errorMessage.value = null
+        val picked = selectedExistingRule.value
+        if (picked != null && (value == AiRuleScope.Global) != picked.isGlobal) {
+            selectedExistingRule.value = null
+        }
     }
 
     fun setRequirement(value: String) {
@@ -260,6 +373,10 @@ class AiRuleAssistantViewModel(
     fun setAppId(value: String) {
         appId.value = value
         generation.value = null
+        val picked = selectedExistingRule.value
+        if (picked != null && picked.appId != null && value.trim() != picked.appId) {
+            selectedExistingRule.value = null
+        }
     }
 
     fun setSnapshotText(value: String) {
@@ -320,7 +437,7 @@ class AiRuleAssistantViewModel(
                         appName = targetAppId?.let { AppInfoRepository.snapshot?.apps?.get(it)?.name },
                         snapshotText = snapshot,
                         screenshotDataUrl = image?.dataUrl,
-                        currentRuleText = route.currentRuleText,
+                        currentRuleText = currentRuleText.value?.takeIf { it.isNotBlank() },
                     )
                 generation.value = AiRuleClient.generate(config, input)
             } catch (e: CancellationException) {
@@ -336,18 +453,29 @@ class AiRuleAssistantViewModel(
     fun applyRule() {
         val result = generation.value ?: return
         val mainVm = MainViewModel.requireCurrent()
-        val currentScope = ruleScope.value
-        val targetAppId =
-            if (currentScope == AiRuleScope.App) appId.value.trim()
-            else if (route.appId == "") "" else null
+        val pickedRule = selectedExistingRule.value
         val editorRoute =
-            UpsertRuleGroupRoute(
-                subsId = route.subsId,
-                groupKey = route.groupKey,
-                appId = targetAppId,
-                forward = route.forward,
-                initialDraft = result.text,
-            )
+            if (pickedRule != null) {
+                UpsertRuleGroupRoute(
+                    subsId = pickedRule.subsId,
+                    groupKey = pickedRule.groupKey,
+                    appId = pickedRule.appId,
+                    forward = route.forward,
+                    initialDraft = result.text,
+                )
+            } else {
+                val currentScope = ruleScope.value
+                val targetAppId =
+                    if (currentScope == AiRuleScope.App) appId.value.trim()
+                    else if (route.appId == "") "" else null
+                UpsertRuleGroupRoute(
+                    subsId = route.subsId,
+                    groupKey = route.groupKey,
+                    appId = targetAppId,
+                    forward = route.forward,
+                    initialDraft = result.text,
+                )
+            }
         if (route.fromEditor) {
             mainVm.navigator.popFromFirst { it is AiRuleAssistantRoute }
         }

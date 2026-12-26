@@ -63,6 +63,7 @@ import li.gkd.app.ui.component.GkTwoLineText
 import li.gkd.app.ui.component.removeRuleCategoryPrefix
 import li.gkd.app.ui.icon.ResetSettings
 import li.gkd.app.ui.icon.RuleList
+import li.gkd.app.ui.navigation.AiRuleAssistantRoute
 import li.gkd.app.ui.navigation.AppNavigator
 import li.gkd.app.ui.navigation.ImagePreviewItem
 import li.gkd.app.ui.navigation.ImagePreviewRoute
@@ -216,6 +217,22 @@ fun GkRuleGroupDialog(
                 )
             }
             if (subs.isLocal) {
+                GkIconButton(
+                    imageVector = GkIcons.AutoMode,
+                    contentDescription = stringResource(Res.string.ai_editor_action),
+                    modifier = Modifier.size(48.dp),
+                    onClick = {
+                        onDismissRequest()
+                        navigator.navigate(
+                            AiRuleAssistantRoute(
+                                subsId = subs.id,
+                                groupKey = group.key,
+                                appId = if (group is RawSubscription.RawGlobalGroup) null else appId,
+                                currentRuleText = group.cacheStr,
+                            ),
+                        )
+                    },
+                )
                 GkIconButton(
                     imageVector = GkIcons.Edit,
                     contentDescription = stringResource(Res.string.rule_edit),

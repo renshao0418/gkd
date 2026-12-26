@@ -94,6 +94,12 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
     val snapshotsError by vm.snapshotsError.collectAsStateWithLifecycle()
     val snapshotLoading by vm.snapshotLoading.collectAsStateWithLifecycle()
     val selectedSnapshot by vm.selectedSnapshot.collectAsStateWithLifecycle()
+    val currentRuleText by vm.currentRuleText.collectAsStateWithLifecycle()
+    val existingRuleSheetVisible by vm.existingRuleSheetVisible.collectAsStateWithLifecycle()
+    val existingRules by vm.existingRules.collectAsStateWithLifecycle()
+    val existingRulesLoading by vm.existingRulesLoading.collectAsStateWithLifecycle()
+    val existingRulesError by vm.existingRulesError.collectAsStateWithLifecycle()
+    val selectedExistingRule by vm.selectedExistingRule.collectAsStateWithLifecycle()
     val catalog by AppInfoRepository.state.collectAsStateWithLifecycle()
     val appNames =
         remember(catalog.snapshot) { catalog.snapshot?.apps.orEmpty().mapValues { it.value.name } }
@@ -196,6 +202,70 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+
+            Text(
+                text = stringResource(Res.string.ai_existing_rule_title),
+                modifier = Modifier.titleItemPadding(),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                Text(
+                    text = stringResource(Res.string.ai_existing_rule_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = vm::openExistingRuleSheet,
+                        enabled = !loading,
+                    ) {
+                        Icon(
+                            GkIcons.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(Res.string.ai_pick_existing_rule))
+                    }
+                    val picked = selectedExistingRule
+                    val pickedLabel =
+                        when {
+                            picked != null -> picked.displayName
+                            route.fromEditor && !currentRuleText.isNullOrBlank() ->
+                                stringResource(Res.string.ai_existing_rule_current)
+                            else -> null
+                        }
+                    if (pickedLabel != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text =
+                                stringResource(
+                                    Res.string.ai_existing_rule_selected,
+                                    pickedLabel,
+                                ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                GkOutlinedTextField(
+                    value = currentRuleText.orEmpty(),
+                    onValueChange = vm::setCurrentRuleText,
+                    label = { Text(stringResource(Res.string.ai_current_rule_label)) },
+                    placeholder = {
+                        Text(stringResource(Res.string.ai_current_rule_placeholder))
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    minLines = 4,
+                    maxLines = 10,
+                )
             }
 
             Text(
@@ -481,6 +551,17 @@ fun AiRuleAssistantPage(route: AiRuleAssistantRoute) {
             onRefresh = vm::refreshSnapshots,
             onSelect = vm::selectSnapshot,
             onDismiss = vm::closeSnapshotSheet,
+        )
+    }
+
+    if (existingRuleSheetVisible) {
+        AiExistingRulePickerSheet(
+            rules = existingRules,
+            loading = existingRulesLoading,
+            error = existingRulesError,
+            onRefresh = vm::refreshExistingRules,
+            onSelect = vm::selectExistingRule,
+            onDismiss = vm::closeExistingRuleSheet,
         )
     }
 }
